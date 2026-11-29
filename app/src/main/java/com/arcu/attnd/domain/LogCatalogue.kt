@@ -30,7 +30,7 @@ enum class LogEvent(
     BACKGROUND_TASK_SCHEDULED("background.task.scheduled", LogCategory.BACKGROUND, LogLevel.DEBUG, listOf("task", "at"), setOf("task", "at", "window_s")),
     BACKGROUND_WAKE("background.wake", LogCategory.BACKGROUND, LogLevel.INFO, listOf("reason"), setOf("reason")),
     ERROR_ASSERTION("error.assertion", LogCategory.UI, LogLevel.FAULT, listOf("where"), setOf("where", "detail")),
-    ERROR_CAUGHT("error.caught", LogCategory.UI, LogLevel.ERROR, listOf("domain", "code", "type"), setOf("domain", "code", "type", "where")),
+    ERROR_CAUGHT("error.caught", LogCategory.UI, LogLevel.ERROR, listOf("domain", "code", "type"), setOf("domain", "code", "type", "where", "pending", "silent", "detail")),
     LIFECYCLE_ANR("lifecycle.anr", LogCategory.LIFECYCLE, LogLevel.FAULT, listOf("kind"), setOf("kind", "report_id", "reason")),
     LIFECYCLE_BACKGROUND("lifecycle.background", LogCategory.LIFECYCLE, LogLevel.INFO, listOf(), setOf("fg_s")),
     LIFECYCLE_CRASH("lifecycle.crash", LogCategory.LIFECYCLE, LogLevel.FAULT, listOf("kind"), setOf("kind", "report_id", "reason")),
@@ -58,7 +58,7 @@ enum class LogEvent(
     LIVE_START_FAILED("live.start.failed", LogCategory.LIVE, LogLevel.WARNING, listOf("reason"), setOf("reason", "domain", "code")),
     LIVE_TOKEN("live.token", LogCategory.LIVE, LogLevel.INFO, listOf("action"), setOf("action", "status")),
     LIVE_UPDATE("live.update", LogCategory.LIVE, LogLevel.DEBUG, listOf("mode"), setOf("mode", "changed", "stale_at")),
-    LIVE_WAKE_SCHEDULED("live.wake.scheduled", LogCategory.LIVE, LogLevel.DEBUG, listOf("at", "reason"), setOf("at", "reason")),
+    LIVE_WAKE_SCHEDULED("live.wake.scheduled", LogCategory.LIVE, LogLevel.DEBUG, listOf("at", "reason"), setOf("at", "reason", "window_s")),
     LOCATION_ERROR("location.error", LogCategory.LOCATION, LogLevel.WARNING, listOf("error"), setOf("error", "domain", "code")),
     LOCATION_FIX("location.fix", LogCategory.LOCATION, LogLevel.TRACE, listOf("accuracy_m"), setOf("accuracy_m", "age_s", "lat", "lng")),
     LOCATION_HEADING_SOURCE("location.heading.source", LogCategory.LOCATION, LogLevel.DEBUG, listOf("source"), setOf("source", "accuracy")),
@@ -81,7 +81,7 @@ enum class LogEvent(
     NET_BUNDLE_APPLIED("net.bundle.applied", LogCategory.NET, LogLevel.INFO, listOf("content_version"), setOf("content_version", "previous_version", "source", "locations", "items", "notifications")),
     NET_BUNDLE_NOT_MODIFIED("net.bundle.not_modified", LogCategory.NET, LogLevel.DEBUG, listOf("content_version"), setOf("content_version", "source")),
     NET_DEVICE_REGISTERED("net.device.registered", LogCategory.NET, LogLevel.INFO, listOf("status"), setOf("status", "has_push_token", "subscribed", "has_live_activity_token")),
-    NET_IMAGE_FAILED("net.image.failed", LogCategory.NET, LogLevel.WARNING, listOf("error"), setOf("error", "status", "kind")),
+    NET_IMAGE_FAILED("net.image.failed", LogCategory.NET, LogLevel.WARNING, listOf("error"), setOf("error", "status", "kind", "domain")),
     NET_IMAGE_FETCHED("net.image.fetched", LogCategory.NET, LogLevel.DEBUG, listOf("ms"), setOf("ms", "bytes", "status", "kind")),
     NET_OFFLINE_NOTICE("net.offline_notice", LogCategory.NET, LogLevel.NOTICE, listOf("shown"), setOf("shown", "failures")),
     NET_POLL_SCHEDULED("net.poll.scheduled", LogCategory.NET, LogLevel.TRACE, listOf("interval_s"), setOf("interval_s", "has_push_token")),
@@ -90,7 +90,7 @@ enum class LogEvent(
     NET_REQUEST_FINISHED("net.request.finished", LogCategory.NET, LogLevel.DEBUG, listOf("method", "path", "status", "ms", "req_id"), setOf("method", "path", "status", "ms", "req_id", "bytes", "cache", "attempt")),
     NET_REQUEST_RETRY("net.request.retry", LogCategory.NET, LogLevel.INFO, listOf("path", "req_id", "reason"), setOf("path", "req_id", "reason")),
     NET_REQUEST_STARTED("net.request.started", LogCategory.NET, LogLevel.TRACE, listOf("method", "path", "req_id"), setOf("method", "path", "req_id")),
-    NET_ROUTE_FETCHED("net.route.fetched", LogCategory.NET, LogLevel.DEBUG, listOf("ms", "ok"), setOf("ms", "ok", "fallback", "m")),
+    NET_ROUTE_FETCHED("net.route.fetched", LogCategory.NET, LogLevel.DEBUG, listOf("ms", "ok"), setOf("ms", "ok", "fallback", "m", "legs")),
     NET_USAGE_FLUSHED("net.usage.flushed", LogCategory.NET, LogLevel.DEBUG, listOf("entries", "status"), setOf("entries", "status", "retry")),
     PERF_FRAME_DROPS("perf.frame_drops", LogCategory.PERF, LogLevel.DEBUG, listOf("screen", "dropped"), setOf("screen", "dropped", "ms")),
     PERF_HANG("perf.hang", LogCategory.PERF, LogLevel.WARNING, listOf("ms"), setOf("ms", "signpost")),
@@ -130,7 +130,7 @@ enum class LogEvent(
     TICKETS_MINE_SIGNIN("tickets.mine.signin", LogCategory.TICKETS, LogLevel.INFO, listOf("step"), setOf("step", "error")),
     TICKETS_QR_SHOWN("tickets.qr.shown", LogCategory.TICKETS, LogLevel.DEBUG, listOf("event_id"), setOf("event_id", "offline")),
     TICKETS_WALLET_ADD("tickets.wallet.add", LogCategory.TICKETS, LogLevel.INFO, listOf("platform", "ok"), setOf("platform", "ok", "error")),
-    UI_ACTION("ui.action", LogCategory.UI, LogLevel.DEBUG, listOf("name"), setOf("name", "id")),
+    UI_ACTION("ui.action", LogCategory.UI, LogLevel.DEBUG, listOf("name"), setOf("name", "id", "event_id")),
     UI_BANNER("ui.banner", LogCategory.UI, LogLevel.DEBUG, listOf("kind", "shown"), setOf("kind", "shown")),
     UI_ERROR_SHOWN("ui.error.shown", LogCategory.UI, LogLevel.WARNING, listOf("kind"), setOf("kind", "status")),
     UI_HANG("ui.hang", LogCategory.UI, LogLevel.WARNING, listOf("ms"), setOf("ms")),
@@ -147,4 +147,5 @@ object LogCatalogue {
     const val BREADCRUMBS = 50
     val SENSITIVE_KEYS = listOf("token", "password", "secret", "authorization", "api_key", "apikey", "email", "device_id", "deviceid", "support_code", "cookie", "jwt")
     val TEXT_KEYS = listOf("query", "text", "prompt", "q")
+    val FLAG_PREFIXES = listOf("has_")
 }
