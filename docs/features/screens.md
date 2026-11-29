@@ -1,6 +1,6 @@
 ---
 kind: reference
-summary: API-024/027 layouts, the one renderer, screens drawn from the layout, context sections, catalogue 2 tab screens, display config, theme, status pills.
+summary: How Android draws the server-driven screens (API-024/027 layouts, the one renderer, Home, details, catalogue 2 tab screens), display config and tabs, the API-023 theme slots, status pills and banners.
 read-when: changing Home, details, layouts, the component renderer, theme, tabs or banners
 owns:
   - "app/src/main/java/com/arcu/attnd/domain/ScreenLayout.kt"
@@ -27,26 +27,128 @@ owns:
   - "app/src/main/java/com/arcu/attnd/ui/AttndApp.kt"
 shared:
   - system/overview.md
+  - shared/screens.md
 ---
 # Server-driven screens and display (Android)
 
-## Server-driven screens (API-024, API-027 catalogue 2; phases 5a + 5b + 5c)
+The rules both apps follow (the sections header and saved ETag, decoding, validation and caps, defaults, overrides,
+`when` conditions, facts, catalogue 2 screens, display defaults, tabs, theme roles and the on-colour rule, status
+pills, swipe to dismiss, the in-app banner) are in
+[`../Attnd-Web/docs/shared/screens.md`](../../../Attnd-Web/docs/shared/screens.md). This doc is how Android builds
+them. Two panes and postures: [`foldables.md`](foldables.md).
 
-A 1:1 port of iOS `ScreenLayout.swift` + `Component.swift` (tests `ScreenLayoutTest` = iOS `ScreenLayoutTests`' in-scope cases, `ComponentTest` = iOS cases 1–3; attnd-web `events/tests_layout.py` where they overlap), drawn since phase 5b (tests `ScreenPartsTest`).
-- **Header**: every `bundle/` request sends `X-Attnd-Sections: 2` (`SectionCatalogue.VERSION`, `AttndApi.SECTIONS_HEADER`); the server then sends `layout` and `home` in `display.tabs`, with an ETag per catalogue. The saved bundle remembers its catalogue (`DevicePrefs.bundleSections`): its ETag is sent again only for a body of this catalogue (`SavedBundleETag.usable`), so a 304 never keeps a body saved before the header.
-- **Decoding**: `ScreenLayouts.decode` of `BundleDto.layout` → `EventBundle.layout` (`ApiMapper`); lenient like the rest (bad sections / overrides / screens dropped one by one, type mismatches = missing).
-- **Rules**: validate (known types per screen, once, parts / title 60 / limit 1–20 / ids ≤ 20 / text 300 / https image, ≤ 24), fallback to `ScreenLayout.DEFAULTS` (today's screens; the catalogue 2 tab and onboarding screens have none), overrides `category:` / `tag:` (first match, ≤ 8), Home always ends with `website`, visibility = a needed fact + every `when` condition (closed set; unknown = false, negated too). `LayoutSection.conditions` is the JSON's `when`.
-- **Facts**: `ScreenFacts` reads the bundle, the API-018 `context` of the event / place / item (`context`, `context.menu`…) and `State` (now, model available, My schedule not empty = plan / likes). `LocalScreenEnv` (`ui/components/ScreenEnv.kt`, provided in `AttndApp`) carries that state and switches the layouts off in **screenshot mode** (always the built-in screens); `rememberSections(screen, bundle, now, subject, facts)` = `ScreenLayout.resolve`.
-- **One renderer** (`ui/components/ComponentView.kt`, iOS `ComponentView` + `ScreenComponentView`): `ComponentView(component)` draws a chat block through `AssistantBlockView` and a screen component in the Home style (header, urgent, countdown, `my_schedule`, `my_day`, `whats_on`, places, updates, FAQ, getting there, about, links, flyer, website, menu, hours, performers, amenities, accessibility, policies, weather plan, now playing, now / next, map, `update_banner` (the newest unread update where the organizer put it; the fixed banner above Home stays away then); `status` draws nothing (the fixed pills stay)), reusing the assistant's cards through `LocalBlockActions`; `ComponentHost` (`LocalComponentHost`) adds My schedule, dismissed urgent ids, the event info and the gear. `AssistantBlock.ComponentBlock` in a chat answer goes to the same `ScreenComponentView`.
-- **Screens drawn from the layout**: **Home** (`HomeScreen`: the `home` sections, no top bar; on an expanded window two independent columns in a `PanePair` (`HomeColumns`; header / urgent / countdown / now-next lead the first); taps open the item on its tab); **place detail** (`LocationDetail.kt`: header with the photo + credit, category, name + heart, address, distance, now / next, tags, Show on map; `walk_map` = the small lite map with route / dashed estimate and Directions within walking range (`PlaceWalkMap`), else the Directions button; about (`AboutText.merged`), hours, good to know, menu, links + the place's website, what's on here); **item detail** (`ScheduleDetail.kt`: header time / status / tags + Share, about, performers, good to know, links, the place, countdown); both two columns from 700 dp (`DetailColumns`, `DetailSections`); **event info** (`EventInfoScreen`: search's event result and Options → About this event); **Options' event rows** (`OptionsEventRows`: header, website, About this event); **map overlay** (`MapScreen`: the Now playing strip and the selected place's card only while `map_overlay` lists them).
-- **API-018 sections** (`ui/sections/ContextSections.kt`, iOS `ContextViews.swift`): performers (genres, bio) with **Listen on Apple Music** (API-030, `ACTION_VIEW` + `CATEGORY_BROWSABLE`: the Apple Music app when it claims the link, else the browser; no SDK), good to know (`ContextFacts`), links, hours, menu, FAQ (expandable; Home's "All questions" → event info), amenities (tap → the place), text sections. **Photo credit** (API-022 / API-031, `PhotoCreditLine`): `image_credit` over the place photo's bottom-end corner on a dark scrim, replaced by the `image_attribution_url` authors (linked) once loaded (`PhotoAttributionLoader`, memory only, like the photo).
-- **Home's urgent card** (API-011, iOS `SwipeAwayUrgentCard`): the newest urgent update of the last 12 h (`HomeUrgent.pick`), compact; swiped sideways (or TalkBack's Dismiss action) it hides on Home (`DevicePrefs.homeUrgentDismissed`, per event; it stays in Updates) with an **Undo** snackbar (`EventViewModel.showUndo` / `UndoToast`).
-- **Places "3 events" disclosure** (`PlaceEventsDisclosure`, rule `PlaceEvents`): a place's upcoming items inline, or "2 ended" greyed; tap → the item.
-- **Catalogue 2 tab screens** (phase 5c, iOS 1:1; no built-in layout: nothing sent = today's tab; never in screenshot mode). `rememberLayoutSections(screen, bundle)` = `ScreenLayout.sections` before facts (iOS `layoutSections`). **Schedule** (`TabListLayout.schedule`): list style from `timeline` / `by_day` / `by_place` / `happening_now` / `up_next`, the `featured` ids first (`featuredTitle`, not while searching or on Liked); `showsMySchedule` waits for the Schedule tab's My schedule section (phase 3b). **Places** (`TabListLayout.places`): `by_category` → grouped, `all_places` / `nearby` → cards with `image` else list, `featured` first (among the filtered places). Beside the map both keep `display`. **Updates** (`UpdatesLayout.groups`): urgent (12 h), pinned ids, latest (24 h), earlier, FAQ / getting there cards (only with that context); each update once, leftovers last as Earlier; jumps scroll to the row in its group. **Onboarding** (`OnboardingLayout.of`): the cards in the organizer's order (`intro`, `welcome` with title / text / https image, skipped when it says nothing, `location`, `notifications`, `lock_screen` = Follow on Lock Screen (asks for POST_NOTIFICATIONS first), `plan` only with the planner); none left → the intro alone. Row parts (`show`) aren't drawn (iOS neither).
+## Layouts
 
-## Server-driven Display
+- **Header and saved copy**: `AttndApi` sends `X-Attnd-Sections` (`AttndApi.SECTIONS_HEADER`) =
+  `SectionCatalogue.VERSION` (2) on every `bundle/` request. The saved bundle remembers its catalogue
+  (`DevicePrefs.bundleSections`); `SavedBundleETag.usable` (`ScreenParts.kt`) gives the ETag back only for a body of
+  this catalogue (`EventRepository`; test `ScreenPartsTest.savedETag_onlyForABodyOfThisCatalogue`).
+- **Decoding**: `ScreenLayouts.decode` of the raw `BundleDto.layout` (`JsonElement`) → `EventBundle.layout`
+  (`ApiMapper`), with small lenient JSON helpers (type mismatches = missing). `LayoutSection.conditions` is the JSON's
+  `when` (a Kotlin keyword).
+- **Rules** (`domain/ScreenLayout.kt`, a 1:1 port of iOS `ScreenLayout.swift`): `LayoutScreen`, `SectionCatalogue`
+  (`VERSION`, `FACTS`, `STATES`; types from `ComponentCatalogue.screenTypes` in `domain/Component.kt`),
+  `ScreenLayout` (`DEFAULTS`, `validate`, `sections`, `matches`, `resolve`, `holds`; `MAX_SECTIONS` 24,
+  `MAX_OVERRIDES` 8, `MAX_TITLE` 60, `MAX_LIMIT` 20, `MAX_TEXT` 300, `MAX_IMAGE_URL` 500), `ScreenFacts` (`common`,
+  `item`, `place`, `event`, `subject`, `sentWithin`), `AboutText`, `TabListLayout`, `UpdatesLayout`
+  (`URGENT_WINDOW` 12 h), `OnboardingLayout`, and the fold rules `DetailColumns`, `HomeColumns`, `TabletopSplit`.
+  Tests `ScreenLayoutTest` (iOS `ScreenLayoutTests`' in-scope cases), `ComponentTest`, `ScreenPartsTest`.
+- **Environment** (`ui/components/ScreenEnv.kt`): `ScreenEnv` / `LocalScreenEnv`, provided in `AttndApp`, carries
+  `layoutsEnabled` (false in screenshot mode: always the built-in screens), `modelAvailable` and `hasSchedule` (plan
+  and likes). `rememberSections(screen, bundle, now, subject, facts)` = `ScreenLayout.resolve`;
+  `rememberLayoutSections(screen, bundle)` = `ScreenLayout.sections` before facts (iOS `layoutSections`).
 
-`DisplayConfig` resolves the bundle's `display` object with the documented defaults:
-tabs (order/visibility, Flyer only if listed; at most `DisplayConfig.MAX_TABS` = 5 in the listed order, never a "more" item) and default tab → `TabLayout` (Home `Home` first and the default, Map `Map`, Places `List`, Schedule `CalendarMonth`, Flyer `Description`, Updates `Notifications`; screenshot mode: today's tabs, no Home); `locations_style` cards/list/grouped; `schedule_style` timeline/by_day/by_location/now_next; `map_clustering` (maps-compose-utils `Clustering`); `map_fit_all` (LatLngBounds on open and on Map-tab reselect); `show_location_images`; `enable_search`; `group_by_category` (filter chips on Locations and Map); `secondary_pane` (beside/below the map on an unfolded foldable); `accent_color` → Material colour scheme `primary` (otherwise the brand purple: `#431F86` light / `#9D7BEA` dark, `ui/theme/Color.kt` + `res/values/colors.xml`; no Material You dynamic colour; `MaterialExpressiveTheme` on `expressiveLightColorScheme()` / `darkColorScheme()`); **`event.theme` (API-023) wins over `accent_color`** (`domain/Theme.kt` `ThemePalette.slots`, applied by `AttndTheme(eventTheme, accentColor, screenshot)`; tests `ThemeTest`, iOS `ThemeColors.swift`): per system appearance, primary → `primary` / `primaryContainer` / `surfaceTint`, secondary → `secondaryContainer` (34 % / 45 % over the surface) and the soft card wash `LocalThemeSoft` (14 % / 24 %, the server's `--color-brand-soft`; `themedElevatedCardColors()` on the assistant's item / place cards), tertiary → `tertiary` / `tertiaryContainer` and `LocalThemeHighlight` (progress bars, `themedProgressColor`); on-colours by the server's WCAG rule (white when ≥ 4.5:1, else ink `#120F22`, else the higher; container text stays on-surface when readable). Lenient per role: primary = this mode's, else `accent_color`, else the other mode's; secondary / tertiary = this mode's, else the other mode's; else the brand scheme. Screenshot mode keeps the brand purple (no theme, no accent). The Live Update's accent (`LiveTheme.accent`) is the theme's light primary, else `accent_color`, else the brand; urgent (the Live Update's urgent mode, urgent-channel notifications) is red `live_urgent`; `logo_url` at the start of the top app bar. Pull to refresh uses the Expressive loading indicator (`RefreshBox`), the Map's controls a vertical floating toolbar (with the search FAB below it when the navigation is a bar or absent), location detail actions a button group.
+## The one renderer and the screens
 
-Status (phase 4, iOS `eventStatusBanners`): small floating pills (`StatusPills` in `ui/components/Banners.kt`, overlaid top-centre of the tab content, no layout space), built in one place (`domain/Banners.kt` `StatusBadges.all`, top to bottom): **Event ended** (`status == archived`), the refresh pill while `SyncState.error` is set ("Offline · Updated 2:14 PM · everything still works" / "Can't update · Updated 2:14 PM", `LiveUpdates.offlineNoticeText`, device time zone) and **Instant updates on** (green, the API-026 preview phone, `PreviewPoll.showsCapsule`). No Demo pill (as on iOS; `is_demo` is still decoded). Every pill and banner (the newest-update banner, the "update available" banner, the in-app banner) **swipes up to dismiss** (`SwipeUpToDismiss`, rule `SwipeDismissRule`: up 1:1, down rubber-bands ≤ 24 dp; released past 30 % of its height or flung up it slides off, else springs back; Reduce Motion = animator duration scale 0: shorter slide, no spring; TalkBack "Dismiss"); pills stay dismissed for the session (`LocalState.dismissedBadges`; a new refresh problem shows again) and Options → **Status** keeps the information. **In-app banner** (iOS `InAppBannerOverlay`): an organizer update pushed while the app is started (`AndroidLogSink.isForeground`) is posted silently (`setSilent`, the shade keeps it) and shown as a top card for 6 s (urgent 10 s: urgent pushes keep their system alert) through `AppGraph.inAppBanners`; tap → Updates at it; `ui.banner` logged.
+- `ui/components/ComponentView.kt` (iOS `ComponentView` + `ScreenComponentView`): `ComponentView(component)` draws a
+  chat block through `AssistantBlockView` and a screen component through `ScreenComponentView` in the Home style
+  (header, urgent, countdown, `my_schedule`, `my_day`, `whats_on`, places, updates, FAQ, getting there, about, links,
+  flyer, website, menu, hours, performers, amenities, accessibility, policies, weather plan, now playing, now / next,
+  map, `update_banner`; `status` draws nothing), reusing the assistant's cards through `LocalBlockActions`.
+  `ComponentHost` (`LocalComponentHost`) adds My schedule, the dismissed urgent ids, the newest-update banner, the
+  event info and the gear. `AssistantBlock.ComponentBlock` in a chat answer goes to the same `ScreenComponentView`.
+- **Home** (`HomeScreen.kt`): the `home` sections, no top app bar; taps open the item on its tab. Two columns on an
+  expanded window and the tabletop glance: [`foldables.md`](foldables.md). Home's urgent card (`UrgentCard`,
+  `HomeUrgent.pick`): swiped sideways or TalkBack's Dismiss, hidden on Home (`DevicePrefs.homeUrgentDismissed`, per
+  event) with an **Undo** snackbar (`EventViewModel.showUndo` / `UndoToast`). The header line is `HomeHeaderText`.
+  While the Home layout places `update_banner`, `AttndApp` leaves out the fixed banner above Home.
+- **Place detail** (`LocationDetail.kt`): header with the photo + credit, category, name + heart, address, distance,
+  now / next, tags, Show on map; `walk_map` = the small lite map with the route / dashed estimate and Directions
+  within walking range (`PlaceWalkMap`), else the Directions button; about (`AboutText.merged`), hours, good to know,
+  menu, links + the place's website, what's on here. **Item detail** (`ScheduleDetail.kt`): header time / status /
+  tags + Share, about, performers, good to know, links, the place, countdown. Both use `DetailColumns`
+  (`DetailSections`).
+- **Event info** (`EventInfoScreen`: search's event result and Options → About this event); **Options' event rows**
+  (`OptionsEventRows`: header, website, About this event); **map overlay** (`MapScreen`: the Now playing strip and the
+  selected place's card only while `map_overlay` lists them).
+- **API-018 sections** (`ui/sections/ContextSections.kt`, iOS `ContextViews.swift`): performers (genres, bio) with
+  **Listen on Apple Music** (API-030, `ACTION_VIEW` + `CATEGORY_BROWSABLE`: the Apple Music app when it claims the
+  link, else the browser; no SDK), good to know (`ContextFacts`), links, hours, menu, FAQ (expandable; Home's "All
+  questions" → event info), amenities (tap → the place), text sections. **Photo credit** (API-022 / API-031,
+  `PhotoCreditLine`): `image_credit` over the place photo's bottom-end corner on a dark scrim, replaced by the
+  `image_attribution_url` authors (linked) once loaded (`PhotoAttribution`, `PhotoAttributionLoader`, memory only,
+  like the photo).
+- **Places "3 events" disclosure** (`PlaceEventsDisclosure`, rule `PlaceEvents`): a place's upcoming items inline, or
+  "2 ended" greyed; tap → the item.
+- **Catalogue 2 tab screens**: **Schedule** (`ScheduleScreen.kt`, `TabListLayout.schedule`: the list style, My
+  schedule only when listed, the `featured` ids first); **Places** (`TabListLayout.places`); beside the map both
+  keep `display`. **Updates** (`UpdatesLayout.groups`; jumps scroll to the row in its group). **Onboarding**
+  (`OnboardingLayout.of`; `lock_screen` = Follow on Lock Screen, which asks for POST_NOTIFICATIONS first).
+
+## Display, tabs and theme
+
+- `DisplayConfig.resolve` (`domain/DisplayConfig.kt`) applies the defaults (`DEFAULT_*`, `MAX_TABS` = 5,
+  `parseHexColor` accepts `#RRGGBB` or `#AARRGGBB`) and builds `layout` (`TabLayout.resolve`) and `legacyLayout`
+  (screenshot mode); `tabLayout(screenshotMode)` picks one. `tabs` are the organizer tabs shown (Home left out).
+  Tests `DisplayConfigTest`, `TabLayoutTest`.
+- `TabLayout` / `EventTab` (`domain/TabLayout.kt`, iOS 1:1): icons Home `Home`, Map `Map`, Places `List`, Schedule
+  `CalendarMonth`, Flyer `Description`, Updates `Notifications`; `withHome`, `optionsTab`, `title`, `usageName`;
+  `MapNavigation` for the Map tab's stack.
+- Where the display values land: `locations_style` / `schedule_style` (`LocationGrouping`, `ScheduleGrouping`);
+  `map_clustering` (maps-compose-utils `Clustering`); `map_fit_all` (LatLngBounds on open and on Map-tab reselect);
+  `group_by_category` (filter chips on Locations and Map); `secondary_pane` ([`foldables.md`](foldables.md));
+  `logo_url` at the start of the top app bar.
+- **Theme** (`domain/Theme.kt`, tests `ThemeTest`): `ThemePalette.slots(theme, accentHex, dark, surface, onSurface,
+  screenshot)` → `ThemeSlots`, applied by `AttndTheme(eventTheme, accentColor, screenshot)` on
+  `MaterialExpressiveTheme` (`expressiveLightColorScheme()` / `darkColorScheme()`; no Material You dynamic colour;
+  the brand purple in `ui/theme/Color.kt` + `res/values/colors.xml`). Per appearance: primary → `primary` /
+  `onPrimary`, `primaryContainer` (18 % / 32 % over the surface) and `surfaceTint`; secondary → `secondaryContainer`
+  (34 % / 45 %, the server's `--color-brand-line`) and the soft card wash `LocalThemeSoft` (14 % / 24 %, the server's
+  `--color-brand-soft`; `themedElevatedCardColors()` on the assistant's item / place cards); tertiary → `tertiary` /
+  `tertiaryContainer` (18 % / 32 %) and `LocalThemeHighlight` (progress bars, `themedProgressColor`). On-colours:
+  `ThemeContrast.onColor` (the WCAG rule, `INK` `#120F22`, `TEXT_MIN` 4.5); container text stays on-surface when
+  readable (`readableOn`). Mixes round half to even like the server (`ThemeContrast.mix`). Without a theme only
+  `primary` / `onPrimary` from `accent_color`.
+- The Live Update's accent is `LiveTheme.accent`; urgent (the Live Update's urgent mode, urgent-channel
+  notifications) is red `live_urgent`.
+- Pull to refresh uses the Expressive loading indicator (`RefreshBox`), the Map's controls a vertical floating
+  toolbar (with the search FAB below it when the navigation is a bar or absent), location detail actions a button
+  group.
+
+## Status pills and banners
+
+- `StatusBadges.all` (`domain/Banners.kt`) builds the pills (`StatusBadge.Kind` ids `ended` / `refresh` /
+  `instant`; refresh text `LiveUpdates.offlineNoticeText`, the preview phone's `PreviewPoll.showsCapsule`);
+  `visible` filters `LocalState.dismissedBadges`; `afterRefreshChange` brings the refresh pill back. `StatusPills`
+  (`ui/components/Banners.kt`) overlays them top-centre of the tab content in `AttndApp`. `is_demo` is still decoded,
+  never shown.
+- `SwipeUpToDismiss` (`ui/components/Banners.kt`) applies `SwipeDismissRule` in dp; a fling's predicted end is the
+  release point plus 0.2 s of its velocity (`FLING_PROJECTION_S`, iOS's predicted end); Reduce Motion = the
+  animator duration scale 0 (`rememberReduceMotion`); TalkBack gets "Dismiss". Tests `BannersTest`.
+- **In-app banner** (`InAppBanner`, `InAppBannerCard`): an organizer update pushed while the app is started
+  (`AndroidLogSink.isForeground`) is posted silently (`setSilent`, the shade keeps it; urgent pushes keep their system
+  alert) and shown through `AppGraph.inAppBanners`; `ui.banner` is logged.
+
+## Differences from the shared rules
+
+- **`within_walk` is never set** (`ScreenFacts.State.withinWalk` stays false): a layout condition `within_walk` is
+  false on Android, `not:within_walk` true. iOS sets it on the place detail; not ported yet.
+- **Pills take no layout space**: they overlay the top of every tab (no reserved inset as on iOS's list tabs), so a
+  list's first row can sit under a pill until it is swiped away.
+- **Material colour slots**: Material 3 needs on-colours and containers for every role, so Android computes them
+  (the WCAG rule above); iOS only tints. The card wash is a mix over the surface (14 % / 24 %) instead of iOS's
+  12 % overlay.
+- **Urgent pushes keep the system alert** while the in-app banner shows (Android's urgent channel is a heads-up
+  channel); iOS suppresses the system banner for every push while active.
+- **Home's urgent card** keeps its own dismissed set (`homeUrgentDismissed`); on iOS dismissing it also dismisses the
+  urgent banner (they share the dismissed urgent ids).

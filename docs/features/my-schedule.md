@@ -1,6 +1,6 @@
 ---
 kind: reference
-summary: The one list: storage, migration, changes, proposals and Undo, the derived day view, the heart, Schedule tab, share.
+summary: How Android keeps My schedule: storage, migration, changes, proposals and Undo, the derived day view, the heart, Schedule tab, share.
 read-when: changing My schedule, the heart, proposals or the Undo history
 owns:
   - "app/src/main/java/com/arcu/attnd/domain/MySchedule.kt"
@@ -19,21 +19,102 @@ shared:
 ---
 # My schedule (Android)
 
-## My schedule (iOS parity, phases 3a domain + storage and 3b UI)
+The rules: [`../Attnd-Web/docs/shared/my-schedule.md`](../../../Attnd-Web/docs/shared/my-schedule.md). This doc says
+how Android implements them. `domain/MySchedule.kt` is a port of iOS `MySchedule.swift` with the same types and
+names.
 
-A 1:1 port of iOS `MySchedule.swift` (`domain/MySchedule.kt`, `unit/MyScheduleTest.kt` = iOS `MyScheduleTests` on `PlannerFixture` / `AssistantFixture`, plus store / controller and meals-covered cases). One list per event replaces likes and the stored plan: schedule items, places at a chosen time (default 45 min) and places saved without a time; per entry a reminder (null = 15 min, 0 = off, else 5 / 10 / 15 / 30 / 60) and, for items, `Planner.fingerprint` (organizer changes: moved / changed / cancelled, Keep).
-- **Storage** (`ScheduleStore`): `DevicePrefs` `my_schedule_<id>` (lenient JSON: unknown keys ignored, a bad entry dropped, bad text → empty), kept after leaving. Every write mirrors the entries into the old `hearts_<id>` text, so `HeartStore` (now a read-only view), search's Liked list, the filters, the planner's must-includes, the assistant and the Live Update keep reading hearts; an older build still sees the hearts. No debounced writer (`SharedPreferences.apply` is already asynchronous).
-- **Migration** once per event (the first read without `my_schedule_<id>`): hearted items → item entries, hearted places → saved places. An older build's stored plan (`plan_<id>`, else the newest of `plan_history_<id>`) is absorbed on the first read of the event in any case (`MySchedule.absorb`, one list §6): planned items not in My schedule → entries with `source: planner` and the plan's reason, meal breaks with a food place → timed place entries ("Lunch break" / "Dinner break"), the plan's preferences + constraints → `SchedulePreferences`, its check-offs → the check-off set; then both keys are deleted (after My schedule is saved; re-running finds nothing and changes nothing). No metrics. Fingerprints come from the next bundle (`ScheduleController.onBundle`, AppGraph collects the bundle).
-- **Changes** (`ScheduleController`, AppGraph): `setLiked` (the heart: an item, or a place saved without a time), `add` (a place with a time; `source` / `reason`), `remove`, `move`, `setReminder`, `applyProposal` / `applyPlan`, `undo`, `setCheckedOff`, `keepOrganizerChange`; API-009 metrics only on membership changes. Timed food places cover that day's lunch / dinner break (`mealsCovered` → `PlanConstraints.mealsDone`, in `Planner.propose` and the day view). The like-clash chip is computed against the day before the add.
+## Types
 
-**One list** (attnd-web `docs/shared/my-schedule.md`, iOS `2b6114b`): My schedule is the only stored list; the planner proposes edits to it. Tests: `MyScheduleTest`, `PlanProposalTest` (`everyProposalKindPreviewsThenAppliesAsOneUndoStep`), `PlanEditingTest`, `PlannerTest` (`dayView`), `AssistantFlowTest`.
-- **Entries** carry `source` (`you` default, also for old entries / unknown values; `planner`, `assistant`, `shared`) and `reason` (≤ 80 chars, blank → none); `SchedulePreferences` per event (`planner_prefs_<id>`: pace, kid-friendly, max walk, liked / disliked tags, meals, earliest / latest, lenient JSON); check-offs per event (`checked_off_<id>`).
-- **No stored Plan**: `Plan` / `PlanDay` / `PlanEntry` are in-memory values only (the planner's result and the derived day view). `PlanStore` keeps no plan; `applyPlan`, `reconcile`, `MySchedule.apply(plan, previous)`, `PlanHistory`, re-plan / keep / clear plan and "Your plan changed" (`LiveHints.changed`, `LiveAssist.changedItems`) are gone.
-- **The planner is a function** (`Planner.propose(schedule, preferences, bundle, now, request?)`): rules 1–20 and the fixture's numbers unchanged (My schedule's items = hearts = the must-includes), the result diffed into a `ScheduleProposal` (`MySchedule.proposal`: adds with the planner's reasons, meal breaks as timed food places (a place that already has a time keeps it), removes only `source: planner` entries on the plan's days unless the request asked (`explicit` = an edit's excluded items); `pillText` "+5 items, +1 lunch break", `title` "Add 6 things to your schedule").
-- **One flow** (`AssistantController`): a new plan (`planRequest` → `PlanProposals.newPlan`, kind `PLAN`), edits, versions, swaps, sequences, like-clash / running-late chips and shared plans (source `shared`, reason "In a shared plan") are proposals over the day view → preview → Apply (`ScheduleController.applyPlan` = one step on the Undo history, `schedule_history_<id>`, ≤ 20 snapshots) → "undo", the Undo pill and `plan_undo` pop it (reversed adds / removes counted, API-009). Hearts, removes and new place times push a step too; reminders and check-offs don't. Onboarding plan chips open Ask Attnd with the proposal.
-- **Derived, never stored**: `ScheduleController.dayPlan` (`MySchedule.dayPlan` → `Planner.dayView`: My schedule's items per day with walks and alternatives, timed food places as meal breaks, the entries' reasons, covered meal slots in `constraints.mealsDone`; cached per schedule / preferences / check-offs / bundle) is what the assistant's context, the timeline, `DayRoutes`, `LiveAssist` / `LiveHintRules`, `WhyNot`, `PlanShare` and the Live Update's "Leave now" read. An edit of the day view keeps its timed food places (`PlanEdit.keepingScheduleMeals`, applied in `PlanEditor.preview`; a no-op for planner plans).
-- **Live Update** follows My schedule only (`LiveSource` HEARTS / EVENT; the plan source, `planned` and `followsPlan` are gone); the `attnd-open://<e>/plan` link opens Ask Attnd.
-- **Naming**: the button and screen are **Ask Attnd**; the list is "schedule" in user-facing text ("Show my schedule", "Undid your last schedule change.", "My schedule for <event>"). Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage keys and metric names keep "plan" / "heart". The router's shared JSON (e.g. its "Show my plan" chip) is unchanged.
-- **Pure helpers for 3b**: `rows`, `sectionRows`, `upNext`, `rows(day)`, `clashes`, `span`, `suggestedTimes` ("When?"), `MySchedule.date` (clock times), `placeIds` (the My Schedule chip), `reminders` (fire times per entry; texts / posting stay with the Live Update).
-- **UI** (phase 3b; words in `domain/MyScheduleText.kt`, `MyScheduleTextTest`; no "like" in the UI): the heart (`HeartButton` in `ui/components/MyScheduleHeart.kt`, everywhere a heart was) — outline = add at once (a haptic, a place saved without a time) with the Undo snackbar "X added to My Schedule" (`EventViewModel.addToSchedule` → `ScheduleController.undo`); filled = the entry's menu: **Set a Time… / Change Time…** (places: `ScheduleTimeDialog` "When?", `suggestedTimes` from now + the walk + 5 min, the first free one "(Suggested)", Just Save It / No Time, Just Save It), **Remind Me** (5 / 10 / 15 / 30 min / 1 hour / Off; not an Undo step), **Remove from My Schedule** (Undo snackbar). `EventActions` carries the bundle, My schedule and these callbacks; in screenshot mode (no stored schedule) the heart only toggles. **Schedule tab**: first "My Schedule" (organizer changes "X moved to 8:00 PM." · Keep / Remove / **Find Another** = a `swap X` turn in Ask Attnd when it is there and the item has a slot, else the search sheet; then the timed entries, ended ones dimmed at the end) and "Saved Places", each hidden while empty or searching, only when the `schedule_tab` layout has `my_schedule` (no layout: on; never beside the map); no Liked chip. **Places / Map**: the "My Schedule" chip (`MySchedule.placeIds`: saved and timed places plus the places of its items). **Home**: the "3 saved places" row opens the search sheet's Saved Places list (`SearchList.SAVED_PLACES`). Per-entry reminders are posted by the Live Update controller (phase 8).
-- **Share** (iOS): the Schedule tab's My Schedule header has a Share (QR) button (`MyScheduleHeader` in `ui/screens/ScheduleShare.kt`, shown when My schedule has an item): a sheet with the QR of `PlanShare.scheduleLink` (every item in time order, no day; places aren't in API-015's payload) and Share / Copy link (`share.created`, target `schedule`). **Map**: the My Schedule chip is always offered (not in screenshot mode); on with nothing to pin, a card over the map says why.
+- **`domain/MySchedule.kt`** (pure Kotlin): `MySchedule` (entries, `hearts`, `add` / `remove` / `move` /
+  `setReminder` / `mark`, `organizerChanges` / `keepChange` / `fillFingerprints`, `rows` / `sectionRows` / `upNext` /
+  `rows(day)` / `clashes` / `span` / `suggestedTimes`, `reminders` (fire times per entry), `mealsCovered`, `absorb`,
+  `proposal`, `apply`, `dayPlan`, `encode` / `decode`; companion `migrate`, `placeIds`, `date`, `nearestReminder`,
+  `isFood`, `mealKind`), `ScheduleEntry` / `ScheduleEntryKind` / `ScheduleEntrySource` / `ScheduleTarget`,
+  `MyScheduleRow`, `MyScheduleChange` (metric as the API-009 name string), `EntryReminder`, `SuggestedTimes`,
+  `OrganizerChange`, `ScheduleProposal`, `ScheduleHistory`, `SchedulePreferences`, `Planner.propose` and
+  `PlanEdit.keepingScheduleMeals`. Lenient JSON by hand on kotlinx.serialization's `JsonElement`.
+- **`domain/MyScheduleText.kt`**: every word of My schedule in the UI (the heart's descriptions, reminder choices,
+  "When?", the snackbars, organizer changes, "3 saved places", the walk that delays "When?"'s first time).
+- **`domain/Hearts.kt`** / **`data/HeartStore.kt`**: the hearts codec and a read-only view of My schedule's hearts, so
+  search's lists, the filters, the planner, the assistant and the Live Update keep reading hearts.
+
+## Storage (`ScheduleStore`)
+
+`DevicePrefs` (SharedPreferences, in Auto Backup), per event, kept after leaving: `my_schedule_<id>`
+(`MySchedule.encode`), the hearts mirror `hearts_<id>` (written on every save, so an older build still sees them),
+`schedule_history_<id>` (≤ 20 snapshots, removed when empty), `planner_prefs_<id>` (`SchedulePreferences.encode`) and
+`checked_off_<id>` (comma-separated ids). An in-memory cache per event; `update(eventId, undoable)` stores only when
+the entries changed and pushes the old schedule when `undoable`; `version` (a `StateFlow`) bumps on every write. No
+debounced writer (`SharedPreferences.apply` is already asynchronous).
+
+**Migration** in `ScheduleStore.load` (the first read of an event): without `my_schedule_<id>`, `MySchedule.migrate`
+from `hearts_<id>`; then an older build's plan (`plan_<id>`, else `PlanCodec.newestInHistory` of
+`plan_history_<id>`) is absorbed (`absorb`; preferences only when `planner_prefs_<id>` is empty; check-offs unioned),
+saved, and only then `deleteLegacyPlan`. Fingerprints come from the next bundle (`ScheduleController.onBundle`, which
+AppGraph calls on each bundle).
+
+## Changes (`ScheduleController`, AppGraph)
+
+`setLiked` (the heart: an item, or a place saved without a time), `add` (a place with a time; `source` / `reason`),
+`remove`, `move`, `setReminder` (not undoable), `applyProposal`, `applyPlan` (`explicit`, `keepPreferences`, and
+`reason` replacing item adds' reasons: a shared plan's "In a shared plan"), `undo`, `setCheckedOff`,
+`keepOrganizerChange`, `onBundle` and `likeClash` (computed against the day view before the add). API-009 goes
+through `track` (`UsageReporter.track`), skipped with `countUsage = false` (screenshot mode). `dayPlan(eventId)` is
+cached per bundle identity and `contentVersion`, schedule, preferences and check-offs, and returns null for an empty
+plan. The like-clash chip, `DayRoutes`, `LiveAssist` / `LiveHintRules`, `WhyNot`, `PlanShare`, the assistant's
+context and the Live Update's "Leave now" read it.
+
+**Proposals**: `AssistantController` builds every proposal kind (a new plan: `planRequest` → `PlanProposals.newPlan`,
+kind `PLAN`; edits, versions, swaps, sequences, chips, shared plans) over the day view; Apply is
+`ScheduleController.applyPlan` (one Undo step); "undo", the Undo pill and `plan_undo` call `undo`. Onboarding plan
+chips open Ask Attnd with the proposal. An edit of the day view keeps its timed food places
+(`PlanEdit.keepingScheduleMeals`, applied in `PlanEditor.preview`; a no-op for planner plans). The "Nothing fits" /
+"already in your schedule" texts are `PlannerController.NOTHING_FITS` / `ALREADY_IN_SCHEDULE`.
+
+Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage keys and metric names keep "plan" /
+"heart"; user-facing text says "schedule" ("Show my schedule", "Undid your last schedule change.", "My schedule for
+<event>").
+
+## UI
+
+- **The heart**: `HeartButton` in `ui/components/MyScheduleHeart.kt` (`Favorite` / `FavoriteBorder`, primary tint
+  when added; `ToggleOn` / `ToggleOff` haptics; content description "Add <name> to my schedule" / "<name>, in my
+  schedule"). The outline heart calls `EventActions.onAdd` → `EventViewModel.addToSchedule` (snackbar "X added to My
+  Schedule", Undo → `ScheduleController.undo`). The filled heart opens `ScheduleEntryMenu` (a `DropdownMenu`; Remind
+  Me opens a sub-list with the current choice checked); "When?" is `ScheduleTimeDialog` (an `AlertDialog`; walk from
+  `MyScheduleText.walkMinutes`). `EventActions` (`LocalEventActions`) carries the bundle, My schedule and these
+  callbacks.
+- **Schedule tab** (`ScheduleScreen`): `MyScheduleHeader`, `OrganizerChangeRow` (Find Another = `EventViewModel.
+  findAnother`: a `swap <name>` turn in Ask Attnd when the plan button is there and the item isn't cancelled, else the
+  search sheet), ended rows at alpha 0.5, then "Saved Places"; `showsMySchedule` from the `schedule_tab` layout.
+- **Share** (`MyScheduleHeader` in `ui/screens/ScheduleShare.kt`): a QR icon ("Share my schedule") when
+  `scheduleShareLink()` has a link (`PlanShare.scheduleLink`); the sheet shows the QR, Share and Copy link
+  (`AssistantController.shareFromBlock("schedule", via)`: `share.created` target `plan`, via `share_sheet` / `copy`).
+- **Places / Map**: the "My Schedule" chip (`MySchedule.placeIds`). On the Map it is always offered (not in screenshot
+  mode); on with nothing to pin, a card over the map says why.
+- **Home** (`MyScheduleUpNext` in `ui/components/ComponentView.kt`, a `LazyRow` of cards): the saved places row opens
+  the search sheet's Saved Places list (`EventViewModel.showSavedPlaces` → `SearchList.SAVED_PLACES`).
+- **Reminders**: `LiveFollow.reminders` (≤ `MAX_REMINDERS` 40) with each entry's lead, posted by
+  `LiveUpdateController` when due (inexact alarms; each shown once, `remindersShown`).
+- The **Live Update** follows My schedule only (`LiveSource` HEARTS / EVENT); the `attnd-open://<e>/plan` link opens
+  Ask Attnd.
+
+## Tests
+
+`MyScheduleTest` (the shared cases plus store / controller cases), `MyScheduleTextTest` (`heartAndMenuWords`,
+`reminderChoices`, `whenOptionsMarkTheSuggestedTime`, `walkMinutesOnlyWithinWalkingRange`, `undoAndOrganizerTexts`),
+`HeartsTest`, `PlanProposalTest` (`everyProposalKindPreviewsThenAppliesAsOneUndoStep`), `PlanEditingTest`,
+`PlannerTest` (`dayView`), `AssistantFlowTest`.
+
+## Differences from the shared rules
+
+- **Meal breaks in a proposal**: a meal break at a place that already has a time is not proposed (the place keeps its
+  time); iOS moves it to the break. A gap: `MySchedule.proposal` checks `at != null` instead of `at != meal.start`.
+- **The day view's meals**: `dayPlan` puts My schedule's covered meal slots into `constraints.mealsDone` and an edit
+  keeps the timed food places (`keepingScheduleMeals`), so an edit of the day never plans another lunch over the
+  person's own; iOS has no such guard.
+- **Remove has an Undo snackbar** ("X removed from My Schedule"), because a Material menu item gives no other feedback;
+  iOS shows no toast on remove (it is still undoable).
+- **Screenshot mode**: there is no stored schedule, so the heart only toggles (no menu, no snackbar); iOS draws no
+  My schedule UI there.
+- **The share title** is "My schedule for <event>" (iOS "My schedule at <event>").

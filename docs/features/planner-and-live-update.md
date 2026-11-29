@@ -1,6 +1,6 @@
 ---
 kind: reference
-summary: The planner (preferences, similarity, scheduling), onboarding cards, the Live Update (what it follows, content, texts, notification, driving, reminders, urgent) and its differences from iOS.
+summary: How Android implements the planner (Gemini Nano preferences, plan requests, scheduling), the onboarding cards and the Live Update (notification, texts, driving, reminders, urgent), and where it differs from iOS.
 read-when: changing the planner, onboarding, the Live Update or reminders
 owns:
   - "app/src/main/java/com/arcu/attnd/domain/Planner.kt"
@@ -16,30 +16,99 @@ owns:
   - "app/src/test/java/com/arcu/attnd/unit/LiveFollowTest.kt"
   - "app/src/test/java/com/arcu/attnd/unit/PlannerFixture.kt"
 shared:
-  - shared/glance.md
+  - shared/planner.md
+  - shared/live-follow.md
   - shared/my-schedule.md
 ---
 # Planner, onboarding, Live Update (Android)
 
-## Planner, onboarding, Live Update (shared spec with iOS, wave 2)
+The rules: [`../Attnd-Web/docs/shared/planner.md`](../../../Attnd-Web/docs/shared/planner.md) (preferences, plan requests,
+similarity, rules 1–20, onboarding), [`../Attnd-Web/docs/shared/live-follow.md`](../../../Attnd-Web/docs/shared/live-follow.md)
+(what the Live Update follows and shows, urgent, reminders) and
+[`../Attnd-Web/docs/shared/my-schedule.md`](../../../Attnd-Web/docs/shared/my-schedule.md). This doc says how Android
+implements them. Pure rules in `domain/` with JVM tests on the shared fixture (`unit/PlannerFixture.kt`; `PlannerTest`,
+`PlanRequestTest`, `LiveFollowTest`).
 
-Everything on the device; pure rules in `domain/` with JVM tests on one fixture (`unit/PlannerFixture.kt`: a DEMO-like festival, America/Chicago, Sat Nov 14 – Sun, gates 10:00 AM, now Sat 10:00 AM, DEMO coordinates, hearted 101 The Prairie Lights + 114 Neon Armadillo; `PlannerTest`, `PlanRequestTest`, `LiveFollowTest`). iOS implements the same rules and cases.
+## Planner
 
-**Planner** (§6) — only on phones that can run Gemini Nano (phase 6b, `checkStatus` AVAILABLE, DOWNLOADABLE or DOWNLOADING), never in screenshot mode (`PlanUiState.available`, like Ask Attnd and the onboarding plan card): with Gemini Nano AVAILABLE the model reads typed requests; while it still has to download plans come from My schedule and `PlanRequest.heuristic` alone (`buildPlan` skips the model).
-- **Preferences** (`PlanPreferences`): liked/disliked tags and categories, `similarTo` ids, days, earliest/latest, duration (minutes), pace relaxed/balanced/packed, meals, kid-friendly. The model only extracts them: `PlanRequest.prompt` asks for one JSON object (`liked_tags, disliked_tags, liked_categories, disliked_categories, similar_to, days, earliest, latest, hours, pace, include_meals, kid_friendly`) listing NOW, DAYS, TAGS (≤ 40 by use), CATEGORIES, HEARTED and ITEMS (≤ 60 upcoming, "id name (tags)"); `OnDeviceAssistant.extractPreferences` (temperature 0, ≤ 320 tokens; plain `generateContent`: the typed/structured-output API needs the alpha `genai-schema` artifact). `PlanRequest.parse` takes the first `{`…last `}` and validates everything (tags lower case and in the bundle, categories case-insensitively → the event's spelling, ids in the schedule (also "S103"), days that are event days, `HH:MM`, 0 < hours ≤ 24, pace, booleans also as "true"). `PlanRequest.heuristic` reads the request with plain rules (tag/category phrases, plural `s`, a negation word among the two before → disliked; item names of 4+ chars → `similarTo`; weekdays/today/tonight/tomorrow; "after/from 3pm" / "before/until/till/by 9" (1–7 without am/pm = pm); else morning ≤ 12:00, afternoon 12–17, evening/tonight/night ≥ 17:00; "3 hours", "a couple of hours"; relaxed/packed words; meal words; kid words). `PlanRequest.merge(model, rules)`: sets unioned (disliked wins), days/times/duration from the model when given, pace the model's unless balanced, booleans OR; the rules alone when the model fails.
-- **Similarity** (`TfIdfSimilarity`): document = name + tags + location category + description + location name; terms = `SearchText.words`, ≥ 2 chars, not `SearchQuery.STOP_WORDS`; idf = ln((1+N)/(1+df)) + 1 over the whole schedule; weight = count × idf; cosine (sums in sorted term order). ML Kit's on-device `genai-embedding` exists only as 1.0.0-alpha1 (Oct 2026): not used, so both platforms compute the same plans.
-- **Scheduling** (`Planner`, rules 1–12 in its KDoc, the source of truth; rules 13–20 add the assistant's plan-edit constraints, see Event assistant): end = end or start + 1 h; booked minutes rounded down; `from` truncated to the minute; days = wanted event days ≥ today, else the first event day ≥ today with a candidate; window = max(from, day at earliest) … day at latest (next day when latest < 06:00 or ≤ earliest; else next midnight), capped by the duration; candidates start that day inside the window (start ≥ window start, end ≤ window end), kid-friendly drops `ADULT_TAGS` (21+, 18+, adults, adults only, adult), score ≤ 0 dropped (hearted never dropped); **score** in integer milli-points floor(x·1000 + 0.5), x = 0.5 + 3·hearted + 2·S (max similarity to hearted ∪ similarTo, not itself) + M (liked tag, liked category or hearted location) + K (kid-friendly and a `FAMILY_TAGS` tag: kid-friendly, kids, family, all ages, family-friendly) − 2·D (disliked tag/category); **gap** b after a: a.end + walk + 5 min ≤ b.start (walk = 0 same location or no coordinates, else `Walking` estimate in whole minutes rounded up, ≥ 1); **hearted must-include** by (score desc, start, end, id), a clash makes it an "or instead" of the earliest-starting kept item (then lower id); **pace** cap = max(floor(span × 50/70/90 %), kept hearted minutes), span = max(window start, first candidate start) … min(window end, last candidate end); **choice** = DP over (last item, booked minutes): max total score, then fewer booked minutes, fewer items, lexicographically smallest candidate positions; **meals** lunch 12:00–13:30 / dinner 18:00–19:30 clipped to the window, earliest of {clipped start, planned ends inside} rounded up to 5 min whose 45 min overlap nothing, suggesting the food location (category/tag contains "food") nearest the previous planned item (sort order, id), else the first; **reasons** in order (iOS wording since phase 3a) "Picked by <n> of you" (group) / "In your schedule" / "You added this" (pinned) / "Because X is in your schedule" (S ≥ 0.2) / "Because you asked for <tag>" / "Because you asked for <category>" / "At X, in your schedule" / "Kid-friendly" / "Similar to X" / "Fits your day"; **swap** ≤ 3 alternatives: "or instead" first, then candidates fitting between the neighbours by (score desc, start, id) (ignores the pace cap); **changed** = a planned item gone or its name/start/end/location differs (`Planner.fingerprint`). `Planner.summary`: "8 items, 10:00 AM – 11:00 PM, with a lunch break".
-- **UI**: Ask Attnd (see Plan tab). `PlanRequest.looksLikePlan` (plan/itinerary/highlights/"my Saturday"/"3 hours"/"kid friendly afternoon") → `plan_make` → a proposal previewed in place; Apply adds it to My schedule (One list above). Nothing of the plan is stored. Usage: no new metrics.
+- **Types**: `domain/Planner.kt` (`PlanPreferences`, `PlanPace`, `PlanConstraints`, `MealSlot`, `PlanOrigin`, `Plan`,
+  `PlanDay`, `PlannedItem`, `MealBreak`; `Planner` with `plan`, `replan`, `dayCandidates`, `summary`, `changed`,
+  `fingerprint`; `ADULT_TAGS`, `FAMILY_TAGS`); its KDoc lists rules 1–20. `PlanSimilarity.kt` (`TfIdfSimilarity`,
+  terms from `SearchText.words` minus `SearchQuery.STOP_WORDS`). `PlanRequest.kt` (`prompt`, `parse`, `heuristic`,
+  `merge`, `looksLikePlan`, `examples`). `PlanCodec.kt` reads an older build's stored plan once, for the migration.
+  `ui/PlannerController.kt` runs it for the UI.
+- **Offered** on phones that can run Gemini Nano (`checkStatus` AVAILABLE, DOWNLOADABLE or DOWNLOADING), never in
+  screenshot mode (`PlanUiState.available`, like Ask Attnd and the onboarding plan card).
+- **Preferences from the model**: `OnDeviceAssistant.extractPreferences` sends `PlanRequest.prompt` (temperature 0,
+  ≤ 320 tokens) with a plain `generateContent` (the typed / structured-output API needs the alpha `genai-schema`
+  artifact) and `PlanRequest.parse` validates the JSON reply; `PlanRequest.merge` with the plain rules.
+- **Similarity**: ML Kit's on-device `genai-embedding` exists only as 1.0.0-alpha1: not used, so both platforms compute
+  the same plans.
+- **UI**: Ask Attnd (`docs/features/assistant.md` → Plan tab). `PlanRequest.looksLikePlan` → `plan_make` → a proposal
+  previewed in place; Apply adds it to My schedule. Nothing of the plan is stored.
 
-**Onboarding** (§7, `OnboardingScreen`): the first time an event is joined (`DevicePrefs.onboardingSeen`), and Options → **Tour**; Skip anywhere; never in screenshot mode. Cards: what you can do; location → permission; notifications → `POST_NOTIFICATIONS` (granting turns on organizer pushes); with the planner available, "Plan your day" with `PlanRequest.examples` ("Plan my <weekday> around <top tag> and <next tag>" — skipping general/free/music/demo and family tags —, "I've got 3 hours, show me the highlights", "Kid-friendly afternoon" when an item has a family tag, and the question "What's on near me right now?"): plan chips open Ask Attnd with the plan as a proposal, the question opens Ask.
+## Onboarding
 
-**Live Update** (§8; iOS's Follow on Lock Screen ported rule for rule, phase 8: `LiveFollow` = iOS `LiveActivityPlanner` / `ReminderPlanner`, tests `LiveFollowTest` = iOS `LiveFollowTests`' cases + Android's notification texts; runtime in `live/`): **Follow on Lock Screen** per event in Options (**default on**, iOS; `PlanStore.follows`), which also turns on **reminders**. Needs `POST_NOTIFICATIONS`.
-- **What it follows** (`LiveFollow.followDay`): today while one of its items (or My schedule's timed places, `FollowPlace` from `MySchedule` place entries with a time) hasn't ended (items still running from yesterday count for today), else the next event day; My schedule's items and timed places of that day when one is still ahead (one list: no separate plan source), else every item of the day. API-027 `live_activity.follows` (`LiveFollow.inputs`): `everything` (every item, no hearts / plan / places), `location` (that place's items; an unknown place = My schedule). `startAt` = 2 h before the first followed entry or the gates.
-- **Content** (`LiveFollow.content`, Now / Next always filled): Now = My schedule's entry in progress (started last), else what's on at the event ("At the event: X", `nowSource` event); Next / after = My schedule's next two entries (minus Skipped), else the event's own; `freeUntil` while My schedule has a gap; the gates while ahead; `dayComplete` + count. **No direction, distance or walk from the user's position** (the controller passes none, iOS). `LiveFollow.decorate`: the organizer's buttons (`live_activity.buttons` → Skip / Map; `add` not drawn), `stale_text`, the empty hint "Tap ♥ on anything and it shows here" (nothing in My schedule), and **Leave now** (assistant spec §6: following My schedule, `LiveAssist.runningLate` for Next → title "Leave now for X · 8 min walk", chip "Leave"; logged `live.running_late`; a wake-up at the departure time).
-- **Notification texts** (`LiveFollow.render`, absolute times; the chronometer counts down to Next or the gates): urgent → its title / body, chip "Urgent"; "That's a wrap for today" (half an hour after the day's last entry, `endedToday`, only while it is up); "Gates open 10:00 · First: X"; "Now: X · Main Stage" / "At the event: X · Main Stage" with "Next 8:00 PM: Y · Trinity Stage" or "Free until 7:00 · Next: Y at Main Stage" or "Ends 8:30 PM"; else "Y at 7:00 PM" / "Main Stage · then Z". Header (`setSubText`) = the empty hint, else the event's name. Chip "7:00".
-- **Notification** (`LiveNotifications.showLive`): channel `live_update` (IMPORTANCE_LOW, never MIN), ongoing, silent, `setRequestPromotedOngoing(true)`, `setShortCriticalText`, `ProgressStyle` (followed entries as segments in the theme accent, gaps `live_gap`, points at starts, progress = minutes since the first start; urgent → `BigTextStyle`), no colorize/custom views; manifest `POST_PROMOTED_NOTIFICATIONS`. Tap → urgent `update/<id>`, else Now's / Next's item (`schedule/<id>`) or timed place (`location/<id>`), none → `plan`. Actions (no Heart, as on iOS): Skip (Next's item), Map (Next's, else Now's, place: `attnd-open://<e>/map/<location>`; detail when the Map tab is hidden), Dismiss (urgent). Swiping it away = not reposted that day (`deleteIntent`). Options offers "Live Updates are off for Attnd. Turn on" when `canPostPromotedNotifications()` is false (opens `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`).
-- **Starts on join** (iOS): while an activity is started (`AndroidLogSink.isForeground`; `EventViewModel.foregroundSync` refreshes it on every resume) the Live Update posts at once, even for a day ahead; in the background it appears at `startAt` (`LiveFollow.decision` StartNow) and keeps updating while up (`LiveNotifications.isShowing`).
-- **Driving** (`LiveUpdateController`, no server): recomputed whenever the bundle (join, refresh, `content_updated` push), My schedule / hearts or `PlanStore` change (AppGraph), on resume, alarms, actions, boot / app update / time zone change (`LiveUpdateReceiver`); next wake (`LiveFollow.nextWake`: the day's start / end / summary end, every followed and event entry's start / end, the gates, reminders, urgent expiry, ≥ every 15 min while shown) as `AlarmManager.setWindow(RTC_WAKEUP, target − 5 min, 10 min)` (inexact, no exact-alarm permission). No venue geofence.
-- **Reminders** (channel `reminders`, `LiveFollow.reminders`): each My schedule entry at its own lead (`ScheduleEntry.reminderMinutes`, default 15, 0 = none): "Midnight Choir in 15 min · 3 min walk" (walk from the last location, ≥ 20 m, ≤ 8 km) / "Main Stage · 4:30 PM"; timed places "Taco Row in 15 min · 3 min walk" / "In your schedule · 7:00 PM", tap → the place; ≤ 40; each shown once (`PlanStore.remindersShown`: item id, −location id for a place), when ≤ 5 min away, or up to 15 min late while the entry hasn't started (inexact alarms). Own per-event setting (`PlanStore.reminders`, default = Follow on Lock Screen; the assistant's `reminders(on)`).
-- **Urgent (API-011)**: see Push Notifications; `LiveFollow.urgent`: the bundle's newest urgent announcement ≤ 12 h old and not dismissed, else the pushed one; shown even outside the followed day, until **Dismiss**.
-- **Divergences from iOS**: `stale_text` is decoded and kept (`LiveContent.staleText`, `LiveFollow.staleAt`) but not drawn — a notification can't change itself when it goes stale, and the controller's ≥ 15 min wake-ups repost fresh content instead; no scheduled start / "tap to follow" notification (Android posts from an alarm in the background) and no Start Now; no direction / distance fields at all (iOS keeps them for older content).
+`OnboardingScreen` (cards `TourCard`, order from `tourCards`: the organizer's `OnboardingLayout`, else the built-in
+ones): shown the first time an event is joined (`DevicePrefs.onboardingSeen`) and from Options → **Tour**; Skip on
+every card, Back closes it. The location card asks for the location permission ("Allow location" / "Not now"); the
+notifications card asks for `POST_NOTIFICATIONS` (granting turns on organizer pushes); the `lock_screen` card asks for
+`POST_NOTIFICATIONS` first, then turns Follow on Lock Screen on. Plan chips open Ask Attnd with the plan as a proposal;
+the question opens Ask.
+
+## Live Update
+
+`LiveFollow` (in `domain/LiveFollow.kt`) is iOS's `LiveActivityPlanner` / `ReminderPlanner` (`followDay`, `inputs`,
+`decision`, `content`, `decorate`, `staleAt`, `urgent`, `endedToday`, `render`, `timeline`, `nextWake`, `reminders`);
+the runtime is in `live/`.
+
+- **Setting**: Follow on Lock Screen per event in Options (`PlanStore.follows`, default on). Needs
+  `POST_NOTIFICATIONS`.
+- **Inputs**: `LiveFollow.inputs` maps API-027 `live_activity.follows`; `FollowPlace` from My schedule's place entries
+  with a time (`LiveFollow.places`).
+- **Decorate** (`LiveFollow.decorate`): the organizer's buttons (`live_activity.buttons` → Skip / Map), `stale_text`,
+  the empty hint, and **Leave now** while following My schedule: `LiveAssist.runningLate` for Next → title "Leave now
+  for X · 8 min walk", chip "Leave"; logged `live.running_late`; a wake-up at the departure time.
+- **Notification texts** (`LiveFollow.render`, absolute times; the chronometer counts down to Next or the gates):
+  - urgent → its title (else "Urgent update") / body, chip "Urgent";
+  - "That's a wrap for today" with "3 items in your schedule today" (or the event's name when following the day), half
+    an hour after the day's last entry (`endedToday`), only while it is up;
+  - before the gates: "Gates open 10:00 · First: X" / "Main Stage · 10:30 AM";
+  - Now: "Now: X · Main Stage" / "At the event: X · Main Stage" with "Next 8:00 PM: Y · Trinity Stage" (the place only
+    when it differs), "Free until 7:00 · Next: Y at Main Stage" or "Ends 8:30 PM";
+  - else "Y at 7:00 PM" / "Main Stage · then Z";
+  - header (`setSubText`) = the empty hint, else the event's name; chip "7:00" (Next's start, else Now's end).
+- **Notification** (`LiveNotifications.showLive`): channel `live_update` (IMPORTANCE_LOW, never MIN), ongoing, silent,
+  `setRequestPromotedOngoing(true)`, `setShortCriticalText`, `ProgressStyle` (`LiveFollow.timeline`: followed entries as
+  segments in the theme accent, gaps `live_gap`, points at starts, progress = minutes since the first start; urgent →
+  `BigTextStyle`), no colorize / custom views; manifest `POST_PROMOTED_NOTIFICATIONS`. Tap → urgent `update/<id>`,
+  else Now's / Next's item (`schedule/<id>`) or timed place (`location/<id>`), none → `plan`. Actions: Skip (Next's
+  item), Map (Next's, else Now's, place: `attnd-open://<e>/map/<location>`; the detail when the Map tab is hidden),
+  Dismiss (urgent). Swiping it away = not reposted that day (`deleteIntent`). Options offers "Live Updates are off for
+  Attnd. Turn on" when `canPostPromotedNotifications()` is false (opens
+  `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`).
+- **Start**: while an activity is started (`AndroidLogSink.isForeground`; `EventViewModel.foregroundSync` refreshes it
+  on every resume) the Live Update posts at once, even for a day ahead; in the background it appears at `startAt`
+  (`LiveFollow.decision` StartNow) and keeps updating while up (`LiveNotifications.isShowing`).
+- **Driving** (`LiveUpdateController`, no server): recomputed whenever the bundle (join, refresh, `content_updated`
+  push), My schedule / hearts or `PlanStore` change (AppGraph), on resume, alarms, actions, boot / app update / time
+  zone change (`LiveUpdateReceiver`). Next wake (`LiveFollow.nextWake`: the day's start / end / summary end, every
+  followed and event entry's start / end, the gates, reminders, "leave by", urgent expiry, at least every 15 min while
+  shown) as `AlarmManager.setWindow(RTC_WAKEUP, target − 5 min, 10 min)` (inexact, no exact-alarm permission).
+- **Reminders** (channel `reminders`, `LiveFollow.reminders`): each shown once (`PlanStore.remindersShown`: item id,
+  −location id for a place), when ≤ 5 min away, or up to 15 min late while the entry hasn't started (inexact alarms).
+  Own per-event setting (`PlanStore.reminders`, default = Follow on Lock Screen; the assistant's `reminders(on)`).
+- **Urgent (API-011)**: the FCM data message is in `docs/api-and-push.md`; `LiveFollow.urgent` picks the block.
+
+## Differences from the shared rules
+
+- **Gemini Nano still downloading**: the planner is offered, but plans come from My schedule and
+  `PlanRequest.heuristic` alone (`buildPlan` skips the model) until it is AVAILABLE; iOS offers the planner only with
+  the model ready.
+- **Stale text is not drawn**: `stale_text` is decoded and kept (`LiveContent.staleText`, `LiveFollow.staleAt`), but a
+  notification can't change itself when it goes stale; the ≥ 15 min wake-ups repost fresh content instead.
+- **No scheduled start, "tap to follow" notification or Start Now**: Android posts from an alarm in the background.
+- **No direction / distance fields** at all (iOS keeps them for older content).
+- **Reminders have their own setting** (default = Follow on Lock Screen) and may fire up to 15 min late; iOS ties them
+  to the notification opt-in and only schedules ones still ahead.
+- **Urgent clock skew** 10 min (iOS 5 min).

@@ -14,13 +14,109 @@ shared:
 ---
 # Search (Android)
 
-## Search (local, app-wide)
+The rules (matching, weights, time words, ranking, rows, the My Schedule list, jumps, usage) are shared with iOS:
+[`../Attnd-Web/docs/shared/search.md`](../../../Attnd-Web/docs/shared/search.md). This doc says how Android builds
+them and where it differs.
 
-Shared spec with iOS (same rules and the same unit-test cases, `unit/EventSearchTest.kt`, fixed `now`, America/Chicago). No server call; it searches the bundle on disk, so it works offline.
-- **Entry point** (phase 4, iOS `EventSearchSheet`): a Material 3 floating button on every tab (`SearchFab`) opens the **search sheet** (`ui/screens/SearchSheet.kt`, a full-height `ModalBottomSheet`, no AI: its own back stack, Close, the field focused with the keyboard up; opened straight onto an item the keyboard stays hidden). With Gemini Nano AVAILABLE / DOWNLOADABLE / DOWNLOADING (plan §4.3, `AppUiState.planButton`, never in screenshot mode) the same button is the **Ask Attnd** button (`AutoAwesome`; "My plan" until the one-list change) instead and opens Ask Attnd (below). A question that matches nothing as typed shows the results for its keywords (`SearchQuery.keywords`). Where the button sits: in the wide navigation rail's header when the rail is shown (`NavigationSuiteScaffold(primaryActionContent = …)`); on the Map tab otherwise as the FAB of the map's `VerticalFloatingToolbar` (`floatingActionButton`, so the two never overlap); elsewhere in the inner `Scaffold`'s `floatingActionButton` slot (bottom-end, above the navigation bar). Back pops a detail, then closes the sheet. The organizer tabs' top bar is a plain `TopAppBar` (`EventTopBar`: event logo, event name, and the Options gear only on `TabLayout.optionsTab`'s root); Home has no top bar.
-- **Matching** (`domain/EventSearch.kt`, `SearchQuery.kt`, `SearchText.kt`): both sides normalised; every token must match (AND across fields); a word equal to the token (4), starting with it (3), containing it (2) or, for 5+ character tokens, Levenshtein ≤ 1 (1; a transposition is 2 edits). Weights: names 3; tags (schedule items and locations, API-010), location name, category, snippet, address, event code 2; descriptions and notification bodies 1. Schedule items without a location are searchable as "General". Boosts: now +8, next +4, ended −1000 (always last). Ties: kind (schedule, location, notification, event), title, id.
-- **Time words** in the event's time zone: `now`/`happening now`, `next`/`up next`/`soon` (2 h), `today`, `tonight` (starts ≥ 17:00 today), `tomorrow`, weekdays (`sat` only when no content word is "sat"), clock times `3pm`, `3 pm`, `15:00`, `3:30` (both 03:30 and 15:30), `noon` (in progress then, or starting ≤ 30 min after, on the event's days). A bare `7` is not a time. Time words filter only schedule items; a time-only query returns only schedule items. The search field never drops stop words; `SearchQuery.keywords()` (stop words removed) is only for questions (assistant).
-- **Results**: kind icon, title with the match in bold primary, one detail line (`EventSearch.detail`: "Sat 7:30–8:30 PM · Main Stage", "Food · Street tacos", "Sat 3:55 PM · body…", "Nov 14–15 · address"; absolute times, never relative), Now/Next/Ended label, distance + arrow for locations, a heart for locations and schedule items.
-- **Liked** (hearts; the UI says "like" since the assistant spec §0, identifiers / prefs / API-009 names keep "heart"): once anything is liked, the empty-state suggestions include a **Liked** chip that opens the hearted list (`EventSearch.hearted`: hearted schedule items in time order, then hearted locations in the organizer's order); it is not a query word.
-- **Navigation**: a tapped result opens its detail on the sheet's own back stack (`SearchEntry`, `SearchDetail`; Back returns), so items of tabs the layout hides still open; location ↔ schedule links push further entries (`search.open` logged). External requests (notifications, Live Update links; `NavigationController.route`) open the item on its own tab (Places / Schedule / Map / Updates) when the layout shows it (notifications scroll to and briefly highlight the item), otherwise in the search sheet (`SearchRequest.detail`); searches (`attnd-open://…/search?q=`) open the sheet with the query.
-- **Usage**: the existing `search` metric only, counted exactly like the per-tab fields (`rememberSearchReporter`: IME search or a non-empty query settled for 1.5 s; never the text). No `tab_view` for search; detail views count `location_view` / `schedule_item_view` as elsewhere.
+## The button (`SearchScreen.kt`)
+
+- `SearchFab`: a Material 3 `FloatingActionButton` on every tab; a search icon ("Search") that opens the search
+  sheet, or, with `AppUiState.planButton` (Gemini Nano `AVAILABLE` / `DOWNLOADABLE` / `DOWNLOADING`, never in
+  screenshot mode), the **Ask Attnd** button (`AutoAwesome`) that opens Ask Attnd
+  ([`assistant.md`](assistant.md)). Hidden while the sheet is open (`showFab = !state.searchOpen`).
+- Where it sits: in the wide navigation rail's header when the rail is shown
+  (`NavigationSuiteScaffold(primaryActionContent = …)`); on the Map tab otherwise as the FAB of the map's
+  `VerticalFloatingToolbar` (`floatingActionButton`, so the two never overlap); elsewhere in the inner `Scaffold`'s
+  `floatingActionButton` slot (bottom-end, above the navigation bar).
+- `EventTopBar` (same file): the organizer tabs' plain `TopAppBar` with the event logo, event name, and the Options
+  gear only on `TabLayout.optionsTab`'s root; Home has no top bar.
+
+## The sheet (`SearchSheet.kt`)
+
+- A full-height `ModalBottomSheet` (Hidden / Expanded only, no drag handle) with a "Search" title row, Back while a
+  detail or list is open, and Close. Back (`BackHandler`) pops a detail, then leaves a list, then closes the sheet.
+- The field (`OutlinedTextField`, placeholder "Search the event", Clear button, IME action Search) is focused
+  150 ms after opening; opened straight onto an item (`SearchRequest.detail`) the keyboard stays hidden.
+- The query is searched 150 ms after it stops changing; results recompute with `rememberNow()`. All results are
+  listed (`LazyColumn`). Nothing found: "Nothing matches “…”." The keyword retry uses `SearchQuery.keywords` and
+  shows its results without a header.
+- Empty query: `AssistChip`s in a `FlowRow`: **My Schedule** (`EventSearch.HEARTED_TITLE`, heart icon) once
+  anything is liked, then `EventSearch.suggestions`.
+- `SearchRequest` (`EventViewModel.kt`) opens the sheet with a query, a detail, or a list (`SearchList.MY_SCHEDULE`,
+  or `SAVED_PLACES`: My schedule's places saved without a time, from Home's "saved places" row, titled
+  `MyScheduleText.SAVED_PLACES`). Searches from links (`attnd-open://…/search?q=`) open the sheet with the query.
+
+## Search logic (`domain/`)
+
+- `SearchText`: `fold` (NFD, combining marks dropped, lower case; punctuation kept, for clock times), `mapped` →
+  `NormalizedText` (each normalised character's source index, for highlights), `words`.
+- `SearchQuery.parse(query, vocabulary)` → tokens (deduplicated) + `TimeFilter` (`now`, `next`, `tonight`, `days`
+  of `DayWord.Today` / `Tomorrow` / `Weekday`, `clocks`). Clock times are regexes (`CLOCK_12H`, `CLOCK_24H`,
+  `NOON`, `MIDNIGHT`) run on the folded text before it is split into words. `isTimeOnly`: only time words.
+- `TimeMatcher` evaluates a `TimeFilter` in the event's zone: `TONIGHT_STARTS` 17:00, `CLOCK_WINDOW` 30 min,
+  `effectiveEnd` (no end → `ScheduleGrouping.DEFAULT_ITEM_DURATION`, 1 h), `eventDays` (at most 31).
+- `EventSearch`: `WEIGHT_PRIMARY` 3 / `WEIGHT_SECONDARY` 2 / `WEIGHT_TERTIARY` 1, `BOOST_NOW` 8, `BOOST_NEXT` 4,
+  `PENALTY_ENDED` −1000, qualities 4 / 3 / 2 / 1, `withinOneEdit`. `EventSearch.Index` is built once per bundle
+  (one cached slot keyed by the bundle's identity); the view model warms it on `Dispatchers.Default` when a bundle
+  is applied (`AppLog.section("search_index")`), so typing only scores. The index also keeps the content vocabulary for
+  weekday abbreviations.
+- `SearchMode.ANY_TOKEN` (any token matches, with `limit`) is for the on-device assistant's context retrieval; the
+  sheet uses `ALL_TOKENS`.
+- `timing` → `ItemTiming` NOW / NEXT / ENDED; `detail`, `scheduleDetail`, `eventDetail`, `eventDates`,
+  `compactTimeRange` ("7:30–8:30 PM", "11:30 AM–12:30 PM", "9:00 PM–Sun 1:00 AM") write the rows' lines in the
+  event's zone; `hearted` builds the My Schedule list (items via `ScheduleGrouping.sortChronologically`, locations
+  by `sortOrder`, id).
+- `SearchQuery.keywords` (stop words in `STOP_WORDS`) is used by the keyword retry, the assistant's retrieval and
+  AppFunctions; it returns the question unchanged when only stop words are left ("the who").
+
+## Rows and details
+
+- `ResultRow`: a `ListItem` with the kind icon (`CalendarMonth`, `Place`, `Campaign`, `Event`), the title with
+  matches in bold primary, one supporting line `EventSearch.detail` + the Now / Next / Ended label after a " · ",
+  and a `HeartButton` for schedule items and locations.
+- A tapped result pushes a `SearchEntry` (`SearchScreen.kt`; the stack is saved as text, `encodeStack`) and logs
+  `search.open`; `SearchDetail` shows `ScheduleItemDetail` / `LocationDetail` (whose location ↔ schedule links push
+  further entries), the single update, or `EventInfoScreen`.
+- External requests (notifications, Live Update links; `NavigationController.route`) open the item on its own tab
+  (Places / Schedule / Map / Updates) when the layout shows it, otherwise in the sheet (`SearchRequest.detail`).
+
+## Usage
+
+`rememberSearchReporter` (`ui/components/Common.kt`, `source` "sheet" here, "tab" in the per-tab `SearchField`s
+gated by `display.enableSearch`) reports on IME search or after `SEARCH_SETTLE_MS` (1,500 ms), once per trimmed
+query, and logs `search.query` at debug level (the text through `Redact.textFields`). No `tab_view` for search;
+details count `location_view` / `schedule_item_view` as elsewhere (`onLocationShown` / `onScheduleItemShown`).
+
+## Tests
+
+`unit/EventSearchTest.kt` (`EventSearchTest`): the shared cases with a fixed `now` of Sat Nov 14, 2026, 1:00 PM
+and the "Fort Worth Food & Music Festival" fixture in America/Chicago; plus `withinOneEdit`,
+`parse_splitsTimeWordsFromText`, `scores_weightsQualityAndBoosts`, `suggestions_forEmptyQuery`,
+`anyTokenMode_findsItemsForQuestions`, `assistantPrompt_containsContextAndParsesCitations`, `openLinks_roundTrip`
+and `locationTags_matchWithWeight2_api010`.
+
+## Differences from the shared rules
+
+Android's search was written first and iOS's `EventSearch` later settled some choices differently; the iOS
+assistant's `AssistantSearch.swift` ports Android's rules 1:1, because the router's thresholds depend on them. So
+the differences below are not yet aligned rather than chosen, except where a reason is given.
+
+- **Event code weighs 2** (iOS 3).
+- **Weekday abbreviations** (`sat`, `sun`, `mon`…) are time words only when no indexed text uses them as a word, so
+  "sun stage" still finds the Sun Stage. Full weekday names always are.
+- **Clock times**: also `midnight` and dotted `p.m.` / `a.m.`; no single-letter `3p` / `3a`. `12:30` means 12:30
+  only (iOS also 00:30). The 30-minute window includes its end.
+- **Day words** match items that **overlap** the day (iOS: items that start on it), and a weekday means the event's
+  days on that weekday (else the next such date). Several time words combine: `now` + `next` means either, several
+  days mean any of them, and a clock time with a day word (or `tonight`) is checked on those days only. iOS
+  requires every time word to hold.
+- **Event days** are the event's start to end date, or the days its items start on when the event has no start,
+  else today (iOS: the date range plus every item's day).
+- **Suggestions**: Happening now / Up next only when something is happening now / up next; categories only those
+  locations use (organizer order, then any others).
+- **Ties** sort by the lower-cased title (iOS: normalised), then id. Ended items sort after all others before the
+  score is compared (same result as the −1000 penalty).
+- **Rows**: no distance badge on locations yet; the time label is part of the detail line, not a separate label.
+- **An update** opens as a single-update page, not the updates list scrolled to it.
+- **Ask Attnd button** also while Gemini Nano is downloadable or downloading: Ask Attnd then shows the Download
+  card or its progress and answers with the rule-based router meanwhile ([`assistant.md`](assistant.md)).
