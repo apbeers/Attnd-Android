@@ -3,6 +3,7 @@ package com.arcu.attnd.data
 import android.util.LruCache
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.PhotoAttribution
 import com.arcu.attnd.domain.WebLinks
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ object PhotoAttributionLoader {
                     connection.disconnect()
                 }
             } catch (e: java.io.IOException) {
-                AppLog.caught(LogCategory.NET, "photo_attribution", e)
+                AppLog.caught(e, LogCategory.NET, "photo_attribution", LogLevel.WARNING) // offline: expected
                 null
             }
         }

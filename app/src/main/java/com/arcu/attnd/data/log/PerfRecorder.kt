@@ -3,7 +3,6 @@ package com.arcu.attnd.data.log
 import com.arcu.attnd.data.UsageReporter
 import com.arcu.attnd.data.api.ApiCall
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PerfMetric
 import java.time.Instant
@@ -29,7 +28,7 @@ class PerfRecorder(
 
     fun record(name: String, detail: String?) {
         if (suspended) return
-        AppLog.debug(LogCategory.PERF, LogEvent.PERF_METRIC, "$name $detail", mapOf("name" to name, "bucket" to detail))
+        AppLog.debug(LogEvent.PERF_METRIC, "$name $detail", mapOf("name" to name, "bucket" to detail))
         val id = eventId()
         if (id != null) {
             usage.track(id, name, detail)

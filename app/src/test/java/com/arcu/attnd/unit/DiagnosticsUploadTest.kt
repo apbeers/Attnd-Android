@@ -2,6 +2,7 @@ package com.arcu.attnd.unit
 
 import com.arcu.attnd.data.UsageReporter
 import com.arcu.attnd.data.api.ApiCall
+import com.arcu.attnd.data.log.ErrorUploader
 import com.arcu.attnd.data.log.LogStore
 import com.arcu.attnd.data.log.LogUploader
 import com.arcu.attnd.data.log.PerfRecorder
@@ -12,12 +13,15 @@ import com.arcu.attnd.domain.ExitKind
 import com.arcu.attnd.domain.ExitReport
 import com.arcu.attnd.domain.ExitReports
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.ErrorBatcher
+import com.arcu.attnd.domain.ErrorUploadBudget
 import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogJson
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.LogRecord
 import com.arcu.attnd.domain.LogUpload
 import com.arcu.attnd.domain.PerfMetric
+import com.arcu.attnd.domain.RecordContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -46,9 +50,16 @@ class DiagnosticsUploadTest {
     private val source = DiagnosticsSource("2.0.131", "131000", "Android 16", "Google Pixel 9")
     private val base = Instant.parse("2026-11-15T19:00:00Z").toEpochMilli()
 
-    private fun record(atMs: Long, diag: String? = "D-7K3QX", msg: String = "line") = LogRecord(
-        ts = LogJson.timestamp(Instant.ofEpochMilli(atMs)), monoMs = 0, seq = 0, level = LogLevel.DEBUG,
-        cat = LogCategory.NET, event = "net.request.finished", msg = msg, context = LogContext(diag = diag),
+    private fun record(
+        atMs: Long,
+        diag: String? = "D-7K3QX",
+        msg: String = "line",
+        level: LogLevel = LogLevel.DEBUG,
+        cat: LogCategory = LogCategory.NET,
+        seq: Long = 0,
+    ) = LogRecord(
+        ts = LogJson.timestamp(Instant.ofEpochMilli(atMs)), monoMs = 0, seq = seq, level = level,
+        cat = cat, event = "net.request.finished", msg = msg, context = RecordContext(diag = diag),
     )
 
     // ── Ring buffer ──────────────────────────────────────────────────────────
@@ -92,25 +103,133 @@ class DiagnosticsUploadTest {
     }
 
     @Test
-    fun body_isTheServersShape() {
-        val body = Json.parseToJsonElement(LogUpload.body("D-7K3QX", "debug_mode", source, listOf(LogJson.encode(record(base))))).jsonObject
+    fun body_isTheV2Shape() {
+        val lines = listOf(LogJson.encode(record(base)))
+        val body = Json.parseToJsonElement(
+            LogUpload.body("debug_mode", "D-7K3QX", "9f2c41d07a3b5e68", "1b7e00000000aaaa", "prod", source, lines),
+        ).jsonObject
+        assertEquals(2, body["v"]!!.jsonPrimitive.content.toInt())
+        assertEquals("android", body["source"]!!.jsonPrimitive.content)
+        assertEquals("prod", body["env"]!!.jsonPrimitive.content)
         assertEquals("D-7K3QX", body["session"]!!.jsonPrimitive.content)
-        assertEquals("android", body["platform"]!!.jsonPrimitive.content)
         assertEquals("debug_mode", body["reason"]!!.jsonPrimitive.content)
+        assertEquals("9f2c41d07a3b5e68", body["anon_id"]!!.jsonPrimitive.content)
+        assertEquals("1b7e00000000aaaa", body["session_id"]!!.jsonPrimitive.content)
         assertEquals("2.0.131", body["app"]!!.jsonPrimitive.content)
         assertEquals(1, body["entries"]!!.jsonArray.size)
         assertEquals("net.request.finished", body["entries"]!!.jsonArray[0].jsonObject["event"]!!.jsonPrimitive.content)
+        assertEquals(2, body["entries"]!!.jsonArray[0].jsonObject["v"]!!.jsonPrimitive.content.toInt())
+
+        val error = Json.parseToJsonElement(LogUpload.body("error", null, "9f2c41d07a3b5e68", "1b7e00000000aaaa", "prod", source, lines)).jsonObject
+        assertEquals("error", error["reason"]!!.jsonPrimitive.content)
+        assertFalse("error uploads carry no debug code", "session" in error)
+    }
+
+    // ── Production error uploads ─────────────────────────────────────────────
+
+    @Test
+    fun errorBatcher_sendsTheErrorWithUpToFiftyCrumbs_eachRecordOnce() {
+        val batcher = ErrorBatcher()
+        (1L..60L).forEach { assertFalse(batcher.add(record(base + it, level = LogLevel.INFO, seq = it))) }
+        assertFalse("nothing due before a warning", batcher.hasPending)
+        assertTrue(batcher.add(record(base + 61, level = LogLevel.WARNING, seq = 61)))
+        val first = batcher.take()
+        assertEquals((11L..61L).toList(), first.map { it.first.seq })
+        assertEquals(List(50) { true } + false, first.map { it.second })
+        assertFalse(batcher.hasPending)
+
+        // After the error: the next records wait as the next error's crumbs (never sent twice).
+        batcher.add(record(base + 62, level = LogLevel.INFO, seq = 62))
+        assertTrue(batcher.add(record(base + 63, level = LogLevel.ERROR, seq = 63)))
+        assertTrue(batcher.add(record(base + 64, level = LogLevel.FAULT, seq = 64)))
+        assertEquals(listOf(62L to true, 63L to false, 64L to false), batcher.take().map { it.first.seq to it.second })
     }
 
     @Test
-    fun retryAfter_secondsOrDate_clamped() {
-        val now = Instant.parse("2026-11-15T19:00:00Z")
-        assertEquals(120_000L, LogUpload.retryAfterMs("120", now))
-        assertEquals(30_000L, LogUpload.retryAfterMs("Sun, 15 Nov 2026 19:00:30 GMT", now))
-        assertEquals(LogUpload.MAX_RETRY_AFTER_MS, LogUpload.retryAfterMs("86400", now))
-        assertEquals(1_000L, LogUpload.retryAfterMs("0", now))
-        assertEquals(LogUpload.BACKOFF_MS, LogUpload.retryAfterMs(null, now))
-        assertEquals(LogUpload.BACKOFF_MS, LogUpload.retryAfterMs("soon", now))
+    fun errorBatcher_ignoresTheLoggingSystemsOwnWarnings_andIsBounded() {
+        val batcher = ErrorBatcher(crumbs = 3, maxPending = 10)
+        assertFalse("an upload failing must not upload", batcher.add(record(base, level = LogLevel.WARNING, cat = LogCategory.LOGGING)))
+        repeat(10) { batcher.add(record(base + it, level = LogLevel.WARNING, seq = it.toLong() + 1)) }
+        val taken = batcher.take()
+        assertEquals("the logging line went as a crumb, then 10 warnings, bounded to 10", 10, taken.size)
+        assertEquals("the newest are kept", listOf(1L, 10L), listOf(taken.first().first.seq, taken.last().first.seq))
+        batcher.putBack(taken.takeLast(2))
+        assertEquals(listOf(9L, 10L), batcher.take().map { it.first.seq })
+    }
+
+    @Test
+    fun errorBudget_twentyPerHour_storedAcrossRestarts() {
+        var budget = ErrorUploadBudget()
+        repeat(20) {
+            val (ok, next) = budget.spend(base + it * 1_000L)
+            assertTrue(ok)
+            budget = next
+        }
+        val (ok, after) = ErrorUploadBudget.decode(budget.encode()).spend(base + 30_000)
+        assertFalse("the 21st in the hour waits", ok)
+        assertEquals(base + ErrorUploadBudget.HOUR_MS, after.nextAllowedMs(base + 30_000))
+        assertTrue("a new hour", after.spend(base + ErrorUploadBudget.HOUR_MS).first)
+        assertEquals(ErrorUploadBudget(), ErrorUploadBudget.decode("garbage"))
+    }
+
+    private class MemoryBudget : ErrorUploader.BudgetStore {
+        var value = ErrorUploadBudget()
+        override fun get() = value
+        override fun set(value: ErrorUploadBudget) {
+            this.value = value
+        }
+    }
+
+    @Test
+    fun errorUploader_oneUploadForABurst_reasonError_anonymous() = runTest {
+        LogContext.anonId = "9f2c41d07a3b5e68"
+        val sent = mutableListOf<String>()
+        val uploader = ErrorUploader(TestScope(testScheduler), source, MemoryBudget(), send = { gz ->
+            sent += gunzip(gz)
+            HttpResponse(200, """{"accepted":3}""", emptyMap())
+        }, clock = { base })
+        uploader.enabled = true
+        uploader.onRecords(listOf(record(base, diag = null, level = LogLevel.INFO, seq = 1), record(base + 1, diag = null, level = LogLevel.ERROR, seq = 2)))
+        uploader.onRecords(listOf(record(base + 2, diag = null, level = LogLevel.WARNING, seq = 3)))
+        testScheduler.advanceUntilIdle()
+
+        val body = Json.parseToJsonElement(sent.single()).jsonObject
+        assertEquals("error", body["reason"]!!.jsonPrimitive.content)
+        assertEquals("9f2c41d07a3b5e68", body["anon_id"]!!.jsonPrimitive.content)
+        assertEquals(LogContext.sessionId, body["session_id"]!!.jsonPrimitive.content)
+        assertFalse("session" in body)
+        val entries = body["entries"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("1", "2", "3"), entries.map { it["seq"]!!.jsonPrimitive.content })
+        assertEquals("true", entries[0]["crumb"]!!.jsonPrimitive.content)
+        assertFalse("crumb" in entries[1])
+        assertFalse("no device id in an error upload", body.toString().contains("device"))
+        LogContext.anonId = null
+    }
+
+    @Test
+    fun errorUploader_offOutsideProduction_andKeepsRecordsWhenOffline() = runTest {
+        var fail = true
+        var now = base
+        val sent = mutableListOf<String>()
+        val budget = MemoryBudget()
+        val uploader = ErrorUploader(TestScope(testScheduler), source, budget, send = { gz ->
+            if (fail) throw java.net.ConnectException("offline")
+            sent += gunzip(gz)
+            HttpResponse(200, null, emptyMap())
+        }, clock = { now })
+        uploader.onRecords(listOf(record(base, level = LogLevel.ERROR, seq = 1)))
+        assertNull("disabled (dev build, debug mode): nothing due", uploader.uploadOnce())
+
+        uploader.enabled = true
+        uploader.onRecords(listOf(record(base, level = LogLevel.ERROR, seq = 2)))
+        assertEquals(LogUpload.BACKOFF_MS, uploader.uploadOnce())
+        assertEquals("a failure without an answer doesn't count", 0, budget.value.count)
+        fail = false
+        now += LogUpload.BACKOFF_MS
+        assertNull(uploader.uploadOnce())
+        assertEquals(1, budget.value.count)
+        val entries = Json.parseToJsonElement(sent.single()).jsonObject["entries"]!!.jsonArray
+        assertEquals("kept for the retry", listOf("2"), entries.map { it.jsonObject["seq"]!!.jsonPrimitive.content })
     }
 
     // ── Uploader ─────────────────────────────────────────────────────────────

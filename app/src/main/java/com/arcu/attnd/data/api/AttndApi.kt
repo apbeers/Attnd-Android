@@ -6,12 +6,14 @@ import com.arcu.attnd.data.net.HttpResponse
 import com.arcu.attnd.data.net.UrlConnectionHttpClient
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.Redact
 import com.arcu.attnd.domain.SectionCatalogue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import java.io.IOException
 import java.net.URLEncoder
@@ -173,7 +175,7 @@ class AttndApi(
         // A retry is a new request with a new id.
         val retryId = newRequestId()
         AppLog.info(
-            LogCategory.NET, LogEvent.REQUEST_RETRY, "401 from ${Redact.path(url)}: retrying after re-attesting",
+            LogEvent.NET_REQUEST_RETRY, "401 from ${Redact.path(url)}: retrying after re-attesting",
             mapOf("path" to Redact.path(url), "req_id" to retryId, "reason" to "401"),
         )
         return exchange(method, url, headers(fresh) + extraHeaders, quiet = false, attempt = 2, requestId = retryId, call = send)
@@ -189,7 +191,8 @@ class AttndApi(
         attempt: Int = 1,
         requestId: String = newRequestId(),
         call: suspend (Map<String, String>) -> HttpResponse,
-    ): HttpResponse {
+    ): HttpResponse = withContext(LogContext.request(requestId)) {
+        // Every record logged while this call runs carries its req_id (LogContext).
         val path = Redact.path(url)
         val all = buildMap {
             putAll(headers)
@@ -197,7 +200,7 @@ class AttndApi(
             diagSession()?.let { put("X-Diag-Session", it) }
         }
         if (!quiet) {
-            AppLog.trace(LogCategory.NET, LogEvent.REQUEST_STARTED, "$method $path", mapOf("method" to method, "path" to path, "req_id" to requestId))
+            AppLog.trace(LogEvent.NET_REQUEST_STARTED, "$method $path", mapOf("method" to method, "path" to path, "req_id" to requestId))
         }
         val started = System.nanoTime()
         try {
@@ -215,7 +218,7 @@ class AttndApi(
                     else -> "none"
                 }
                 AppLog.log(
-                    level, LogCategory.NET, LogEvent.REQUEST_FINISHED, "$method $path ${response.code} in $ms ms",
+                    level, LogEvent.NET_REQUEST_FINISHED, "$method $path ${response.code} in $ms ms",
                     mapOf(
                         "method" to method, "path" to path, "status" to response.code, "ms" to ms, "req_id" to requestId,
                         "bytes" to response.bytes, "cache" to cache, "attempt" to attempt,
@@ -223,7 +226,7 @@ class AttndApi(
                 )
             }
             notify(ApiCall(method, path, response.code, ms, response.bytes))
-            return response
+            response
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -231,7 +234,7 @@ class AttndApi(
             val kind = AppLog.errorKind(e)
             if (!quiet) {
                 AppLog.warning(
-                    LogCategory.NET, LogEvent.REQUEST_FAILED, "$method $path failed after $ms ms ($kind)",
+                    LogEvent.NET_REQUEST_FAILED, "$method $path failed after $ms ms ($kind)",
                     mapOf("method" to method, "path" to path, "req_id" to requestId, "ms" to ms, "error" to kind, "domain" to e.javaClass.simpleName),
                 )
             }
@@ -243,8 +246,9 @@ class AttndApi(
     private fun notify(call: ApiCall) {
         try {
             callListener?.invoke(call)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Performance counting must never fail a request.
+            AppLog.caught(e, LogCategory.PERF, "api_call_listener")
         }
     }
 
@@ -253,7 +257,7 @@ class AttndApi(
         val obj = try {
             response.body?.let { ApiJson.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }
         } catch (_: Exception) {
-            null
+            null // Not logged: an error body that isn't JSON (a proxy's page) just has no message; the status is logged.
         }
         fun text(key: String) = (obj?.get(key) as? kotlinx.serialization.json.JsonPrimitive)
             ?.takeIf { it.isString }?.content?.take(500)

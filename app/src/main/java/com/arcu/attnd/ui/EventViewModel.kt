@@ -58,6 +58,7 @@ import com.arcu.attnd.domain.LiveUpdates
 import com.arcu.attnd.domain.OpenTarget
 import com.arcu.attnd.domain.PermissionRules
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogFilter
 import com.arcu.attnd.domain.LogLevel
@@ -472,7 +473,7 @@ class EventViewModel(
             AttestationManager.invalidateToken()
             prefs.serverChoice = target.name
             _serverChoice.value = ServerSwitch.choice(ServerHost.host, target.name)
-            AppLog.notice(LogCategory.LIFECYCLE, LogEvent.SERVER_SWITCH, "Test server: ${target.label} at the next launch", mapOf("to" to target.logName))
+            AppLog.notice(LogEvent.LIFECYCLE_SERVER_SWITCH, "Test server: ${target.label} at the next launch", mapOf("to" to target.logName))
         }
     }
 
@@ -507,11 +508,29 @@ class EventViewModel(
                             Tab.NOTIFICATIONS.key -> "updates"
                             else -> view.second
                         }
-                        AppLog.debug(LogCategory.UI, LogEvent.SCREEN, "Screen $name", mapOf("name" to name))
+                        AppLog.debug(LogEvent.UI_SCREEN, "Screen $name", mapOf("name" to name))
                     }
                     val metric = view?.second
                     if (view != null && metric != null && !screenshotMode) usage.track(view.first, UsageMetric.TAB_VIEW, metric)
                 }
+        }
+        // Logs (record v2 `screen`): the tab, sheet or destination on screen; a detail sets its own when shown.
+        viewModelScope.launch {
+            uiState
+                .map { state ->
+                    when {
+                        state.phase != AppPhase.EVENT -> state.phase.name.lowercase()
+                        state.showOptions -> "options"
+                        state.planOpen -> "plan"
+                        state.searchOpen -> "search"
+                        else -> when (val name = TabLayout.usageName(state.selectedEventTab)) {
+                            Tab.NOTIFICATIONS.key -> "updates"
+                            else -> name
+                        }
+                    }
+                }
+                .distinctUntilChanged()
+                .collect { LogContext.screen = it }
         }
         // Unread updates: the Updates tab counts as seen while it is visible, including updates that
         // arrive while it is open.
@@ -641,10 +660,10 @@ class EventViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.NET, "join", e, if (e is IOException || (e is ApiException && e.code == 404)) LogLevel.WARNING else LogLevel.ERROR)
+            AppLog.caught(e, LogCategory.NET, "join", if (e is IOException || (e is ApiException && e.code == 404)) LogLevel.WARNING else LogLevel.ERROR)
             if (!silent) {
                 AppLog.warning(
-                    LogCategory.UI, LogEvent.UI_ERROR_SHOWN, "Join error shown",
+                    LogEvent.UI_ERROR_SHOWN, "Join error shown",
                     mapOf("kind" to if (e is ApiException && e.code == 404) "lookup" else "join", "status" to (e as? ApiException)?.code),
                 )
             }
@@ -723,7 +742,7 @@ class EventViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.NET, "nearby", e, LogLevel.WARNING)
+                AppLog.caught(e, LogCategory.NET, "nearby", LogLevel.WARNING)
                 NearbyUiState(error = "Could not load nearby events. ${describeJoinError(e)}")
             }
             local.update { it.copy(nearby = nearby) }
@@ -743,7 +762,7 @@ class EventViewModel(
     /** Pull to refresh. */
     fun refresh() {
         track(UsageMetric.REFRESH)
-        AppLog.debug(LogCategory.UI, LogEvent.UI_ACTION, "Pull to refresh", mapOf("name" to "refresh"))
+        AppLog.debug(LogEvent.UI_ACTION, "Pull to refresh", mapOf("name" to "refresh"))
         viewModelScope.launch { repository.refresh(source = "pull") }
     }
 
@@ -771,7 +790,7 @@ class EventViewModel(
             val interval = LiveUpdates.pollIntervalMs(repository.hasPushToken, repository.lastRefreshFailed)
             if (interval != lastInterval) {
                 lastInterval = interval
-                AppLog.trace(LogCategory.NET, LogEvent.POLL_SCHEDULED, "Safety poll every ${interval / 1000} s", mapOf("interval_s" to interval / 1000, "has_push_token" to repository.hasPushToken))
+                AppLog.trace(LogEvent.NET_POLL_SCHEDULED, "Safety poll every ${interval / 1000} s", mapOf("interval_s" to interval / 1000, "has_push_token" to repository.hasPushToken))
             }
             delay(interval)
             // A token the server hasn't confirmed (registration failed offline): retry, so pushes resume.
@@ -899,7 +918,7 @@ class EventViewModel(
         val eventId = repository.bundle.value?.event?.id ?: return
         if (!setLiked(kind, id, false)) return
         if (!screenshotMode) showUndo(MyScheduleText.removed(entityName(kind, id))) { undoScheduleChange() }
-        AppLog.debug(LogCategory.UI, LogEvent.UI_ACTION, "Removed from My schedule", mapOf("name" to "schedule_remove", "event_id" to eventId))
+        AppLog.debug(LogEvent.UI_ACTION, "Removed from My schedule", mapOf("name" to "schedule_remove", "event_id" to eventId))
     }
 
     /** "When?": a place at [at] (added when it isn't in My schedule yet), or saved without a time (null). */
@@ -941,7 +960,7 @@ class EventViewModel(
         } else {
             nav.route(OpenTarget.Search(change.name))
         }
-        AppLog.debug(LogCategory.UI, LogEvent.UI_ACTION, "Find another", mapOf("name" to "schedule_find_another", "event_id" to eventId))
+        AppLog.debug(LogEvent.UI_ACTION, "Find another", mapOf("name" to "schedule_find_another", "event_id" to eventId))
     }
 
     /** Home's "3 saved places" row: the saved places in the search sheet's list. */
@@ -1033,7 +1052,7 @@ class EventViewModel(
 
     /** The search button: opens the search sheet (iOS `EventSearchSheet`; no AI). */
     fun openSearch() {
-        AppLog.debug(LogCategory.UI, LogEvent.SCREEN, "Screen search", mapOf("name" to "search"))
+        AppLog.debug(LogEvent.UI_SCREEN, "Screen search", mapOf("name" to "search"))
         nav.openSearch()
     }
 
@@ -1042,7 +1061,7 @@ class EventViewModel(
     /** The My plan button (plan §4.3): opens My plan with its bar focused. */
     fun openPlan() {
         if (screenshotMode) return
-        AppLog.debug(LogCategory.UI, LogEvent.SCREEN, "Screen plan", mapOf("name" to "plan"))
+        AppLog.debug(LogEvent.UI_SCREEN, "Screen plan", mapOf("name" to "plan"))
         nav.showPlan(focus = true)
     }
 
@@ -1057,7 +1076,7 @@ class EventViewModel(
     /** `reminders(on)`: reminders before liked and planned items (the caller holds POST_NOTIFICATIONS to turn on). */
     fun setReminders(on: Boolean) {
         val eventId = repository.bundle.value?.event?.id ?: return
-        AppLog.debug(LogCategory.UI, LogEvent.UI_ACTION, "Reminders ${if (on) "on" else "off"}", mapOf("name" to if (on) "reminders_on" else "reminders_off"))
+        AppLog.debug(LogEvent.UI_ACTION, "Reminders ${if (on) "on" else "off"}", mapOf("name" to if (on) "reminders_on" else "reminders_off"))
         planStore.setReminders(eventId, on)
     }
 
@@ -1083,7 +1102,7 @@ class EventViewModel(
             val payload = PlanShare.decode(link.payload)
             if (payload == null || !payload.isReadable || screenshotMode) {
                 AppLog.notice(
-                    LogCategory.UI, LogEvent.SHARE_OPENED, "Shared link opened (join only)",
+                    LogEvent.SHARE_OPENED, "Shared link opened (join only)",
                     mapOf("target" to "plan", "items" to 0, "known" to 0, "action" to "viewed", "joined" to !already),
                 )
                 return@launch
@@ -1110,7 +1129,7 @@ class EventViewModel(
     /** "Follow on Lock Screen" (the caller holds POST_NOTIFICATIONS when turning it on). */
     fun setFollowLive(follow: Boolean) {
         val eventId = repository.bundle.value?.event?.id ?: return
-        AppLog.notice(LogCategory.LIVE, LogEvent.LIVE_FOLLOW_CHANGED, "Follow on Lock Screen ${if (follow) "on" else "off"}", mapOf("on" to follow, "default" to false))
+        AppLog.notice(LogEvent.LIVE_FOLLOW_CHANGED, "Follow on Lock Screen ${if (follow) "on" else "off"}", mapOf("on" to follow, "default" to false))
         planStore.setFollows(eventId, follow)
     }
 
@@ -1139,9 +1158,15 @@ class EventViewModel(
     // ── Usage reporting (API-005) ───────────────────────────────────────────
 
     /** A location's detail became visible (from the list, a map pin or a schedule item). */
-    fun onLocationShown(locationId: Int) = track(UsageMetric.LOCATION_VIEW, locationId.toString())
+    fun onLocationShown(locationId: Int) {
+        LogContext.screen = "location"
+        track(UsageMetric.LOCATION_VIEW, locationId.toString())
+    }
 
-    fun onScheduleItemShown(itemId: Int) = track(UsageMetric.SCHEDULE_ITEM_VIEW, itemId.toString())
+    fun onScheduleItemShown(itemId: Int) {
+        LogContext.screen = "schedule_item"
+        track(UsageMetric.SCHEDULE_ITEM_VIEW, itemId.toString())
+    }
 
     /** A search was submitted or settled. The text itself is never reported. */
     fun onSearch() = track(UsageMetric.SEARCH)
@@ -1175,7 +1200,7 @@ class EventViewModel(
 
     /** The caller must already hold POST_NOTIFICATIONS when enabling. */
     fun setNotificationsEnabled(enabled: Boolean) {
-        AppLog.debug(LogCategory.UI, LogEvent.UI_ACTION, "Push notifications ${if (enabled) "on" else "off"}", mapOf("name" to if (enabled) "notifications_on" else "notifications_off"))
+        AppLog.debug(LogEvent.UI_ACTION, "Push notifications ${if (enabled) "on" else "off"}", mapOf("name" to if (enabled) "notifications_on" else "notifications_off"))
         local.update { it.copy(notificationsEnabled = enabled) }
         viewModelScope.launch {
             if (!repository.setNotificationsEnabled(enabled)) {
@@ -1219,7 +1244,7 @@ class EventViewModel(
 
     /** A pill swiped away: gone for this session (Options → Status keeps it). */
     fun dismissStatusBadge(kind: StatusBadge.Kind) {
-        AppLog.debug(LogCategory.UI, LogEvent.UI_BANNER, "Pill dismissed", mapOf("kind" to kind.bannerKind, "shown" to false))
+        AppLog.debug(LogEvent.UI_BANNER, "Pill dismissed", mapOf("kind" to kind.bannerKind, "shown" to false))
         local.update { it.copy(dismissedBadges = it.dismissedBadges + kind.id) }
     }
 
@@ -1234,7 +1259,7 @@ class EventViewModel(
 
     private fun showInAppBanner(banner: InAppBanner) {
         if (screenshotMode || repository.bundle.value == null) return
-        AppLog.debug(LogCategory.UI, LogEvent.UI_BANNER, "In-app banner", mapOf("kind" to if (banner.urgent) "urgent" else "update", "shown" to true))
+        AppLog.debug(LogEvent.UI_BANNER, "In-app banner", mapOf("kind" to if (banner.urgent) "urgent" else "update", "shown" to true))
         local.update { it.copy(inAppBanner = banner) }
         inAppBannerJob?.cancel()
         inAppBannerJob = viewModelScope.launch {

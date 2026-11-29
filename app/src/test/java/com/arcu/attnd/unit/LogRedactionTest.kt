@@ -1,6 +1,10 @@
 package com.arcu.attnd.unit
 
+import com.arcu.attnd.domain.LogCatalogue
 import com.arcu.attnd.domain.Redact
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,5 +80,22 @@ class LogRedactionTest {
         assertEquals(41.88, Redact.coordinate(41.878114), 0.0)
         assertEquals(-87.63, Redact.coordinate(-87.629798), 0.0)
         assertEquals(0.01, Redact.coordinate(0.005), 0.0)
+    }
+
+    @Test
+    fun hasFlags_areKept_otherTokenKeysDropped() {
+        val out = Redact.fields(
+            mapOf("has_push_token" to true, "has_live_activity_token" to false, "push_token" to "abc", "has_token" to "abc", "token_len" to 3),
+        )
+        assertEquals(mapOf("has_push_token" to true, "has_live_activity_token" to false, "token_len" to 3), out)
+    }
+
+    @Test
+    fun redactionFollowsTheCatalogue() {
+        val redaction = LogCatalogueTest.catalogue()["redaction"]!!.jsonObject
+        assertEquals(redaction["flag_prefixes"]!!.jsonArray.map { it.jsonPrimitive.content }, Redact.FLAG_PREFIXES)
+        // Every key the catalogue calls sensitive is dropped here too (the app drops a few more).
+        redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.forEach { assertTrue(it, Redact.isSensitiveKey(it)) }
+        assertEquals(LogCatalogue.SENSITIVE_KEYS.toSet(), redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
     }
 }

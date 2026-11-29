@@ -94,7 +94,7 @@ fun openLink(context: Context, url: String, where: String = "context_link") {
     try {
         context.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
-        AppLog.caught(LogCategory.UI, where, e)
+        AppLog.caught(e, LogCategory.UI, where)
     }
 }
 

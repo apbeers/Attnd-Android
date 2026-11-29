@@ -221,7 +221,7 @@ object AssistantModel {
         val obj = try {
             json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject
         } catch (_: Exception) {
-            null
+            null // Not logged: an invalid model reply falls back to the router, which the controller logs (assistant.turn fallback).
         } ?: return ModelReply.Invalid("not an object")
         val array = obj["blocks"] as? JsonArray ?: return ModelReply.Invalid("no blocks")
         val blocks = mutableListOf<AssistantBlock>()

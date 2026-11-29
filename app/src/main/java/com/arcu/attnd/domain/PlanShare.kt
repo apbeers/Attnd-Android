@@ -69,12 +69,12 @@ object PlanShare {
         val bytes = try {
             Base64.getUrlDecoder().decode(text.replace('+', '-').replace('/', '_'))
         } catch (_: IllegalArgumentException) {
-            return null
+            return null // Not logged: a damaged share link just joins the event (share.opened is logged).
         }
         val obj = try {
             json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject
         } catch (_: Exception) {
-            null
+            null // Not logged: a damaged share link just joins the event (share.opened is logged).
         } ?: return null
         val version = (obj["v"] as? JsonPrimitive)?.intOrNull ?: return null
         if (version < 1) return null

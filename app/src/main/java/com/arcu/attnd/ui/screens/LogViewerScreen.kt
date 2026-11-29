@@ -115,7 +115,7 @@ fun LogViewerScreen(source: LogViewerSource, title: String, onBack: () -> Unit) 
                                 shareLogs(context, source.export(filter))
                                 null
                             } catch (e: Exception) {
-                                AppLog.caught(LogCategory.LOGGING, "logs.share", e)
+                                AppLog.caught(e, LogCategory.LOGGING, "logs.share")
                                 "Couldn't share the logs (${e.javaClass.simpleName})."
                             }
                         }
@@ -259,7 +259,7 @@ private fun shareLogs(context: Context, file: File) {
     try {
         context.startActivity(Intent.createChooser(send, "Share logs").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     } catch (e: ActivityNotFoundException) {
-        AppLog.caught(LogCategory.LOGGING, "logs.share", e)
+        AppLog.caught(e, LogCategory.LOGGING, "logs.share")
     }
 }
 

@@ -37,8 +37,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,14 +62,13 @@ import androidx.compose.ui.unit.dp
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventSearch
-import com.arcu.attnd.domain.MyScheduleText
-import com.arcu.attnd.ui.SearchList
 import com.arcu.attnd.domain.Hearts
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
+import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.SearchQuery
 import com.arcu.attnd.domain.SearchResult
+import com.arcu.attnd.ui.SearchList
 import com.arcu.attnd.ui.SearchRequest
 import com.arcu.attnd.ui.components.EmptyState
 import com.arcu.attnd.ui.components.HeartButton
@@ -106,7 +105,7 @@ fun SearchSheet(
     val showLiked = list != null
     val stack = remember(stackText) { if (stackText.isEmpty()) emptyList() else SearchEntry.decodeStack(stackText) }
     fun push(entry: SearchEntry) {
-        AppLog.debug(LogCategory.SEARCH, LogEvent.SEARCH_OPEN, "Search result opened", mapOf("kind" to entry.kind.logName, "id" to entry.id))
+        AppLog.debug(LogEvent.SEARCH_OPEN, "Search result opened", mapOf("kind" to entry.kind.logName, "id" to entry.id))
         stackText = SearchEntry.encodeStack(stack + entry)
     }
     fun pop() {

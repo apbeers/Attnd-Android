@@ -1,5 +1,6 @@
 package com.arcu.attnd.data.api
 
+import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.AppUpdate
 import com.arcu.attnd.domain.DisplayConfig
 import com.arcu.attnd.domain.Event
@@ -9,12 +10,13 @@ import com.arcu.attnd.domain.EventNotification
 import com.arcu.attnd.domain.EventStatus
 import com.arcu.attnd.domain.EventTime
 import com.arcu.attnd.domain.GeoPoint
+import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.NearbyEvent
 import com.arcu.attnd.domain.NotificationPriority
 import com.arcu.attnd.domain.ScheduleItem
+import com.arcu.attnd.domain.ScreenLayouts
 import com.arcu.attnd.domain.UpdateLevel
 import com.arcu.attnd.domain.WebLinks
-import com.arcu.attnd.domain.ScreenLayouts
 
 /**
  * Converts v2 DTOs into domain models, applying the documented default for every missing key.
@@ -26,8 +28,9 @@ object ApiMapper {
     fun parseBundle(json: String): EventBundle? {
         val dto: BundleDto? = try {
             ApiJson.decodeFromString(BundleDto.serializer(), json)
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
             // SerializationException is an IllegalArgumentException.
+            AppLog.caught(e, LogCategory.NET, "parse_bundle")
             null
         }
         return dto?.let { bundle(it) }

@@ -4,7 +4,6 @@ import com.arcu.attnd.data.AssistantAvailability
 import com.arcu.attnd.data.AssistantDownload
 import com.arcu.attnd.data.OnDeviceAssistant
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,8 +37,8 @@ class OnDeviceModelController(
         if (current != AssistantAvailability.UNKNOWN && current != AssistantAvailability.DOWNLOADING) return
         scope.launch {
             val availability = assistant.availability()
-            AppLog.info(LogCategory.ASSISTANT, LogEvent.MODEL_STATUS, "Gemini Nano: $availability", mapOf("status" to availability))
-            AppLog.info(LogCategory.PLANNER, LogEvent.PLANNER_AVAILABILITY, "Planner: $availability", mapOf("status" to availability))
+            AppLog.info(LogEvent.ASSISTANT_MODEL_STATUS, "Gemini Nano: $availability", mapOf("status" to availability))
+            AppLog.info(LogEvent.PLANNER_AVAILABILITY, "Planner: $availability", mapOf("status" to availability))
             _state.update { it.copy(availability = availability) }
         }
     }
@@ -51,9 +50,9 @@ class OnDeviceModelController(
             _state.update { it.copy(availability = AssistantAvailability.DOWNLOADING, downloadError = null) }
             assistant.download().collect { status ->
                 when (status) {
-                    is AssistantDownload.Started -> AppLog.info(LogCategory.ASSISTANT, LogEvent.MODEL_DOWNLOAD, "Model download started", mapOf("state" to "started", "pct" to 0))
-                    AssistantDownload.Completed -> AppLog.info(LogCategory.ASSISTANT, LogEvent.MODEL_DOWNLOAD, "Model download finished", mapOf("state" to "finished", "pct" to 100))
-                    is AssistantDownload.Failed -> AppLog.warning(LogCategory.ASSISTANT, LogEvent.MODEL_DOWNLOAD, "Model download failed: ${status.message}", mapOf("state" to "failed"))
+                    is AssistantDownload.Started -> AppLog.info(LogEvent.ASSISTANT_MODEL_DOWNLOAD, "Model download started", mapOf("state" to "started", "pct" to 0))
+                    AssistantDownload.Completed -> AppLog.info(LogEvent.ASSISTANT_MODEL_DOWNLOAD, "Model download finished", mapOf("state" to "finished", "pct" to 100))
+                    is AssistantDownload.Failed -> AppLog.warning(LogEvent.ASSISTANT_MODEL_DOWNLOAD, "Model download failed: ${status.message}", mapOf("state" to "failed"))
                     is AssistantDownload.Progress -> Unit
                 }
                 _state.update { a ->

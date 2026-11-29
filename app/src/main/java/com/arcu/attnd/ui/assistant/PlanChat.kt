@@ -709,6 +709,7 @@ private fun Composer(
             try {
                 focus.requestFocus()
             } catch (_: IllegalStateException) {
+                // Not logged: the composer isn't attached yet (the chat is still composing); the keyboard opens anyway.
             }
             keyboard?.show()
         }

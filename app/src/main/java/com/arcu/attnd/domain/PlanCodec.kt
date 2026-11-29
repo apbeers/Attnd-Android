@@ -29,7 +29,7 @@ object PlanCodec {
         return try {
             json.decodeFromString(StoredPlan.serializer(), text).toPlan()
         } catch (_: Exception) {
-            null
+            null // Not logged: an older build's unreadable plan is simply not migrated (lenient by design).
         }
     }
 

@@ -13,6 +13,7 @@ import com.arcu.attnd.domain.ExitKind
 import com.arcu.attnd.domain.ExitReport
 import com.arcu.attnd.domain.ExitReports
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogError
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import kotlinx.coroutines.CancellationException
@@ -58,13 +59,15 @@ class ExitReporter(
                 val stack = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
                 crashFile.parentFile?.mkdirs()
                 crashFile.writeText("${Process.myPid()}|${System.currentTimeMillis()}|${diag().orEmpty()}\n$stack")
-                AppLog.fault(
-                    LogCategory.LIFECYCLE, LogEvent.ERROR_CAUGHT, "Uncaught ${error.javaClass.name} on ${thread.name}",
+                AppLog.log(
+                    LogLevel.FAULT, LogEvent.ERROR_CAUGHT, "Uncaught ${error.javaClass.name} on ${thread.name}",
                     mapOf("domain" to error.javaClass.simpleName, "code" to null, "type" to "uncaught", "where" to "thread:${thread.name}"),
+                    cat = LogCategory.LIFECYCLE,
+                    error = LogError(type = error.javaClass.simpleName, domain = "uncaught", where = "thread:${thread.name}", stack = AppLog.frames(error)),
                 )
                 sink.flushBlocking()
             } catch (_: Throwable) {
-                // Never get in the way of the crash itself.
+                // Not logged: never get in the way of the crash itself.
             }
             previous?.uncaughtException(thread, error)
         }
@@ -79,7 +82,7 @@ class ExitReporter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.LOGGING, "exit_reports", e, LogLevel.WARNING)
+                AppLog.caught(e, LogCategory.LOGGING, "exit_reports", LogLevel.WARNING)
             }
         }
     }
@@ -92,7 +95,7 @@ class ExitReporter(
             .filter { it.timestamp > last && it.pid != Process.myPid() }
         infos.forEach { info ->
             AppLog.notice(
-                LogCategory.LIFECYCLE, LogEvent.EXIT_REASON, "Previous run ended: ${reasonName(info.reason)}",
+                LogEvent.LIFECYCLE_EXIT_REASON, "Previous run ended: ${reasonName(info.reason)}",
                 mapOf("reason" to reasonName(info.reason), "status" to info.status, "importance" to info.importance),
             )
         }
@@ -109,8 +112,7 @@ class ExitReporter(
         val response = send(LogUploader.gzip(ExitReports.body(source, fresh)))
         fresh.groupBy { it.kind }.forEach { (kind, list) ->
             AppLog.log(
-                if (response.isSuccessful) LogLevel.INFO else LogLevel.WARNING,
-                LogCategory.LOGGING, LogEvent.REPORT_SENT, "${list.size} ${kind.wire} report(s): ${response.code}",
+                if (response.isSuccessful) LogLevel.INFO else LogLevel.WARNING, LogEvent.LOGGING_REPORT_SENT, "${list.size} ${kind.wire} report(s): ${response.code}",
                 mapOf("kind" to kind.wire, "count" to list.size, "status" to response.code),
             )
         }
@@ -132,7 +134,8 @@ class ExitReporter(
             val at = header.getOrNull(1)?.toLongOrNull()
             if (pid == null || at == null) null else SavedCrash(pid, at, header.getOrNull(2)?.takeIf { it.isNotEmpty() }, text.substringAfter('\n'))
         }
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        AppLog.caught(e, LogCategory.LOGGING, "read_crash_file", LogLevel.WARNING)
         null
     }
 
@@ -182,7 +185,8 @@ class ExitReporter(
 
     private fun readTrace(info: ApplicationExitInfo): String? = try {
         info.traceInputStream?.use { stream -> stream.readNBytes(ExitReports.MAX_STACK + 1).toString(Charsets.UTF_8) }
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        AppLog.caught(e, LogCategory.LOGGING, "read_anr_trace", LogLevel.WARNING)
         null
     }
 

@@ -85,16 +85,24 @@ object Redact {
 
     private val URL_IN_TEXT = Regex("""https?://[^\s"'<>]+""")
 
+    /**
+     * Keys that are boolean flags (`has_push_token`), kept although they name a secret: the catalogue's
+     * `redaction.flag_prefixes` (`LogRedactionTest` checks this copy against it).
+     */
+    val FLAG_PREFIXES = listOf("has_")
+
+    private fun isFlagKey(key: String) = FLAG_PREFIXES.any { key.lowercase().startsWith(it) }
+
     fun isSensitiveKey(key: String): Boolean {
         val k = key.lowercase()
-        // `*_len` fields only carry a length.
-        if (k.endsWith("_len")) return false
+        // `*_len` fields only carry a length; `has_*` fields only say whether there is one.
+        if (k.endsWith("_len") || FLAG_PREFIXES.any { k.startsWith(it) }) return false
         return SENSITIVE_KEYS.any { k.contains(it) }
     }
 
     /** Drops sensitive keys, masks string values and turns URL-ish values into path templates. */
     fun fields(values: Map<String, Any?>): Map<String, Any?> =
-        values.filterKeys { !isSensitiveKey(it) }.mapValues { (key, value) ->
+        values.filter { (key, value) -> !isSensitiveKey(key) && (!isFlagKey(key) || value is Boolean?) }.mapValues { (key, value) ->
             when {
                 value !is String -> value
                 key == "path" || key == "url" -> path(value)

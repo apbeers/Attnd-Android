@@ -72,7 +72,7 @@ class UserLocationSource(context: Context) {
         lastFixLoggedAt = now
         val ageS = (android.os.SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000_000
         AppLog.trace(
-            LogCategory.LOCATION, LogEvent.LOCATION_FIX, "Location fix",
+            LogEvent.LOCATION_FIX, "Location fix",
             mapOf(
                 "accuracy_m" to if (fix.hasAccuracy()) fix.accuracy.toInt() else null,
                 "age_s" to ageS, "lat" to Redact.coordinate(point.latitude), "lng" to Redact.coordinate(point.longitude),
@@ -106,7 +106,7 @@ class UserLocationSource(context: Context) {
         }
         if (running) return
         running = true
-        AppLog.debug(LogCategory.LOCATION, LogEvent.LOCATION_UPDATES, "Location updates started", mapOf("on" to true, "heading" to false, "consumers" to users))
+        AppLog.debug(LogEvent.LOCATION_UPDATES, "Location updates started", mapOf("on" to true, "heading" to false, "consumers" to users))
         try {
             client.lastLocation.addOnSuccessListener { last ->
                 if (last != null && _location.value == null) {
@@ -124,24 +124,24 @@ class UserLocationSource(context: Context) {
                     locationError(it)
                 }
         } catch (e: Exception) {
-            // No Play services or a revoked permission: no distances.
+            // No Play services or a revoked permission: no distances. Logged by locationError (location.error).
             running = false
             locationError(e)
         }
     }
 
     private fun locationError(e: Exception) {
-        AppLog.warning(LogCategory.LOCATION, LogEvent.LOCATION_ERROR, "Location updates failed", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
+        AppLog.warning(LogEvent.LOCATION_ERROR, "Location updates failed", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
     }
 
     private fun stop() {
         if (!running) return
         running = false
-        AppLog.debug(LogCategory.LOCATION, LogEvent.LOCATION_UPDATES, "Location updates stopped", mapOf("on" to false, "heading" to false, "consumers" to users))
+        AppLog.debug(LogEvent.LOCATION_UPDATES, "Location updates stopped", mapOf("on" to false, "heading" to false, "consumers" to users))
         try {
             client.removeLocationUpdates(callback)
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LOCATION, "location.stop", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.LOCATION, "location.stop", LogLevel.WARNING)
         }
     }
 
@@ -222,17 +222,17 @@ class HeadingSource(context: Context, private val userLocation: UserLocationSour
 
     private fun startFused() {
         mode = Mode.FUSED
-        AppLog.debug(LogCategory.LOCATION, LogEvent.HEADING_SOURCE, "Heading: fused orientation", mapOf("source" to "fused_orientation"))
+        AppLog.debug(LogEvent.LOCATION_HEADING_SOURCE, "Heading: fused orientation", mapOf("source" to "fused_orientation"))
         try {
             val request = DeviceOrientationRequest.Builder(SAMPLING_PERIOD_US).build()
             LocationServices.getFusedOrientationProviderClient(appContext)
                 .requestOrientationUpdates(request, ContextCompat.getMainExecutor(appContext), fusedListener)
                 .addOnFailureListener {
-                    AppLog.caught(LogCategory.LOCATION, "heading.fused", it, LogLevel.WARNING)
+                    AppLog.caught(it, LogCategory.LOCATION, "heading.fused", LogLevel.WARNING)
                     if (mode == Mode.FUSED) startSensor()
                 }
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LOCATION, "heading.fused", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.LOCATION, "heading.fused", LogLevel.WARNING)
             startSensor()
         }
     }
@@ -242,11 +242,11 @@ class HeadingSource(context: Context, private val userLocation: UserLocationSour
         val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         if (sensor == null || users == 0) {
             mode = Mode.STOPPED
-            if (sensor == null) AppLog.info(LogCategory.LOCATION, LogEvent.LOCATION_ERROR, "No heading sensor: no arrows", mapOf("error" to "no_sensor"))
+            if (sensor == null) AppLog.info(LogEvent.LOCATION_ERROR, "No heading sensor: no arrows", mapOf("error" to "no_sensor"))
             return
         }
         mode = Mode.SENSOR
-        AppLog.debug(LogCategory.LOCATION, LogEvent.HEADING_SOURCE, "Heading: rotation-vector sensor", mapOf("source" to "rotation_vector"))
+        AppLog.debug(LogEvent.LOCATION_HEADING_SOURCE, "Heading: rotation-vector sensor", mapOf("source" to "rotation_vector"))
         sensorManager?.registerListener(sensorListener, sensor, SAMPLING_PERIOD_US.toInt())
     }
 
@@ -265,7 +265,7 @@ class HeadingSource(context: Context, private val userLocation: UserLocationSour
         try {
             LocationServices.getFusedOrientationProviderClient(appContext).removeOrientationUpdates(fusedListener)
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LOCATION, "heading.stop", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.LOCATION, "heading.stop", LogLevel.WARNING)
         }
     }
 

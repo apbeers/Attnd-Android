@@ -22,7 +22,7 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         if (host != HOST) return null
@@ -43,7 +43,7 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val token = uri.rawQuery.orEmpty().split('&')
             .map { it.split('=', limit = 2) }
@@ -70,7 +70,7 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         if (host != HOST) return null
@@ -101,6 +101,6 @@ object JoinLinks {
     private fun decode(value: String): String = try {
         URLDecoder.decode(value, StandardCharsets.UTF_8)
     } catch (_: Exception) {
-        value
+        value // Not logged: a value that isn't URL-encoded is used as it is.
     }
 }

@@ -1,8 +1,5 @@
 package com.arcu.attnd.ui.screens
 
-import com.arcu.attnd.domain.MyScheduleText
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Card
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -29,22 +26,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationSearching
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -82,24 +81,23 @@ import com.arcu.attnd.domain.EventLocation
 import com.arcu.attnd.domain.Geo
 import com.arcu.attnd.domain.GeoPoint
 import com.arcu.attnd.domain.Glance
+import com.arcu.attnd.domain.LayoutScreen
 import com.arcu.attnd.domain.LocationGrouping
-import com.arcu.attnd.domain.MySchedule
 import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.MapCamera
 import com.arcu.attnd.domain.MapFit
 import com.arcu.attnd.domain.MapFollowMode
+import com.arcu.attnd.domain.MySchedule
+import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.NowPlaying
-import com.arcu.attnd.domain.LayoutScreen
-import com.arcu.attnd.domain.ScreenFacts
-import com.arcu.attnd.ui.MapUiState
-import com.arcu.attnd.ui.components.rememberSections
-import com.arcu.attnd.ui.rememberMapUiState
 import com.arcu.attnd.domain.PerfMetric
+import com.arcu.attnd.domain.ScreenFacts
 import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.WalkRoute
 import com.arcu.attnd.domain.Walking
+import com.arcu.attnd.ui.MapUiState
 import com.arcu.attnd.ui.components.CategoryChips
 import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.HeartButton
@@ -107,9 +105,11 @@ import com.arcu.attnd.ui.components.LiveDot
 import com.arcu.attnd.ui.components.LocalEventActions
 import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.rememberDistanceUnits
-import com.arcu.attnd.ui.components.rememberNow
-import com.arcu.attnd.ui.components.rememberUserLocation
 import com.arcu.attnd.ui.components.rememberHeading
+import com.arcu.attnd.ui.components.rememberNow
+import com.arcu.attnd.ui.components.rememberSections
+import com.arcu.attnd.ui.components.rememberUserLocation
+import com.arcu.attnd.ui.rememberMapUiState
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -133,6 +133,7 @@ import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.clustering.Clustering
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
@@ -262,13 +263,13 @@ fun EventMap(
     fun goHome(animate: Boolean, reason: String = "reselect", update: CameraUpdate? = homeUpdate()) {
         update ?: return
         follow = MapFollowMode.OFF
-        AppLog.trace(LogCategory.MAP, LogEvent.MAP_FIT, "Map fit ${pins.size} pins", mapOf("pins" to pins.size, "reason" to reason))
+        AppLog.trace(LogEvent.MAP_FIT, "Map fit ${pins.size} pins", mapOf("pins" to pins.size, "reason" to reason))
         scope.launch {
             try {
                 if (animate) cameraPositionState.animate(update) else cameraPositionState.move(update)
             } catch (e: Exception) {
                 // newLatLngBounds throws if the map has no size yet; the next request will work.
-                AppLog.caught(LogCategory.MAP, "map.camera", e, LogLevel.DEBUG)
+                AppLog.caught(e, LogCategory.MAP, "map.camera", LogLevel.DEBUG)
             }
         }
     }
@@ -276,7 +277,7 @@ fun EventMap(
     /** Selects a location (pin, "Now playing" chip, "Show on map") and, if asked, moves the camera to it. */
     fun select(location: EventLocation, center: Boolean) {
         if (selectedId != location.id) {
-            AppLog.debug(LogCategory.MAP, LogEvent.MAP_PIN_SELECTED, "Pin selected", mapOf("location_id" to location.id))
+            AppLog.debug(LogEvent.MAP_PIN_SELECTED, "Pin selected", mapOf("location_id" to location.id))
         }
         selectedId = location.id
         val point = location.coordinate ?: return
@@ -285,6 +286,7 @@ fun EventMap(
             try {
                 cameraPositionState.animate(CameraUpdateFactory.newLatLng(point.toLatLng()))
             } catch (_: Exception) {
+                // Not logged: a camera animation interrupted by a gesture or the next one ends with an exception.
             }
         }
     }
@@ -334,6 +336,7 @@ fun EventMap(
         try {
             cameraPositionState.animate(CameraUpdateFactory.newCameraPosition(target), FOLLOW_ANIMATION_MS)
         } catch (_: Exception) {
+            // Not logged: a camera animation interrupted by a gesture or the next one ends with an exception.
         }
     }
     // A pan, pinch or rotate by the user ends following.
@@ -365,7 +368,7 @@ fun EventMap(
     LaunchedEffect(selected?.id, shownRoute) {
         val walk = shownRoute ?: return@LaunchedEffect
         AppLog.debug(
-            LogCategory.MAP, LogEvent.MAP_ROUTE_SHOWN, "Walking ${if (walk.isEstimate) "estimate" else "route"} shown",
+            LogEvent.MAP_ROUTE_SHOWN, "Walking ${if (walk.isEstimate) "estimate" else "route"} shown",
             mapOf("location_id" to selected?.id, "kind" to if (walk.isEstimate) "estimate" else "route", "min" to Walking.minutes(walk.durationSeconds)),
         )
     }
@@ -439,6 +442,7 @@ fun EventMap(
                                 try {
                                     cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(builder.build(), paddingPx))
                                 } catch (_: Exception) {
+                                    // Not logged: a camera animation interrupted by a gesture or the next one ends with an exception.
                                 }
                             }
                             true
@@ -685,7 +689,7 @@ private fun SelectedLocationCard(
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                         } catch (e: Exception) {
-                            AppLog.caught(LogCategory.UI, "map.directions", e, LogLevel.WARNING)
+                            AppLog.caught(e, LogCategory.UI, "map.directions", LogLevel.WARNING)
                         }
                     }) { Text("Directions") }
                 }
@@ -704,6 +708,7 @@ private suspend fun resetBearing(camera: CameraPositionState) {
     try {
         camera.animate(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera.position).bearing(0f).build()))
     } catch (_: Exception) {
+        // Not logged: a camera animation interrupted by a gesture or the next one ends with an exception.
     }
 }
 
@@ -717,7 +722,10 @@ private suspend fun zoomToUser(context: Context, camera: CameraPositionState) {
     try {
         val location = LocationServices.getFusedLocationProviderClient(context).lastLocation.await() ?: return
         camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), STREET_ZOOM))
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.caught(e, LogCategory.LOCATION, "zoom_to_user", LogLevel.WARNING)
     }
 }
 
@@ -732,7 +740,7 @@ private object MapRenderTiming {
     fun loaded(context: Context, start: Start, pins: Int, clustering: Boolean) {
         AppLog.endAsync(SECTION, start.cookie)
         val ms = SystemClock.uptimeMillis() - start.atMs
-        AppLog.info(LogCategory.MAP, LogEvent.MAP_FIRST_RENDER, "Map loaded in $ms ms", mapOf("ms" to ms, "pins" to pins, "clustered" to clustering))
+        AppLog.info(LogEvent.MAP_FIRST_RENDER, "Map loaded in $ms ms", mapOf("ms" to ms, "pins" to pins, "clustered" to clustering))
         (context.applicationContext as? AttndApplication)?.graph?.perf?.record(PerfMetric.MAP_FIRST_RENDER, PerfMetric.mapBucket(ms))
     }
 }

@@ -21,10 +21,11 @@ object EventTime {
         return try {
             OffsetDateTime.parse(value)
         } catch (_: DateTimeParseException) {
+            // Not logged: lenient decoding tries the zoned form next (a missing time is a documented default).
             try {
                 ZonedDateTime.parse(value, DateTimeFormatter.ISO_DATE_TIME).toOffsetDateTime()
             } catch (_: DateTimeParseException) {
-                null
+                null // Not logged: lenient decoding, an unreadable time is a missing one.
             }
         }
     }
@@ -35,7 +36,7 @@ object EventTime {
         return try {
             ZoneId.of(timezone)
         } catch (_: Exception) {
-            fallback
+            fallback // Not logged: an unknown time zone falls back to the device's (lenient decoding).
         }
     }
 

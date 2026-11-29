@@ -5,7 +5,6 @@ import android.os.Looper
 import android.os.SystemClock
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.HangRule
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import java.util.concurrent.atomic.AtomicLong
 
@@ -43,13 +42,13 @@ class MainThreadWatchdog(private val isForeground: () -> Boolean) {
                     val ms = answered.get() - posted
                     if (HangRule.isHang(ms)) {
                         AppLog.warning(
-                            LogCategory.PERF, LogEvent.PERF_HANG, "Main thread stalled for $ms ms",
+                            LogEvent.PERF_HANG, "Main thread stalled for $ms ms",
                             mapOf("ms" to ms, "signpost" to signpost),
                         )
                     }
                 }
             } catch (_: InterruptedException) {
-                return
+                return // Not logged: the watchdog is being stopped.
             }
         }
     }

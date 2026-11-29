@@ -68,7 +68,7 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
         return try {
             if (file.isFile) file.readText() else null
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.ASSISTANT, "plans.read", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.ASSISTANT, "plans.read", LogLevel.WARNING)
             null
         }
     }
@@ -87,7 +87,7 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
                 true
             }
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.ASSISTANT, "plans.write", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.ASSISTANT, "plans.write", LogLevel.WARNING)
             false
         }
     }

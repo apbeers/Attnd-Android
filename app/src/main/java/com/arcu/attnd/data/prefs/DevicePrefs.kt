@@ -2,9 +2,10 @@ package com.arcu.attnd.data.prefs
 
 import android.content.Context
 import androidx.core.content.edit
+import com.arcu.attnd.domain.AnonId
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
+import java.time.YearMonth
 import java.util.UUID
 
 /**
@@ -33,7 +34,7 @@ class DevicePrefs(context: Context) {
                     identity.edit(commit = true) { putString(KEY_DEVICE_ID, legacy) }
                     prefs.edit { remove(KEY_DEVICE_ID) }
                     AppLog.notice(
-                        LogCategory.STORAGE, LogEvent.PREFS_MIGRATED, "Device id moved to its own preferences file",
+                        LogEvent.STORAGE_PREFS_MIGRATED, "Device id moved to its own preferences file",
                         mapOf("from" to "$PREFS_NAME.$KEY_DEVICE_ID", "to" to "$DEVICE_PREFS_NAME.$KEY_DEVICE_ID"),
                     )
                 }
@@ -49,6 +50,20 @@ class DevicePrefs(context: Context) {
         get() = storedDeviceId ?: synchronized(this) {
             storedDeviceId ?: UUID.randomUUID().toString().also { setDeviceId(it) }
         }
+
+    /**
+     * The logs' monthly anonymous id (docs/logging.md §2), in the device file (not backed up, so a restored
+     * phone gets its own): the stored one while it is from this calendar month, else a new random one. Never
+     * derived from [deviceId]; only ever sent with log uploads.
+     */
+    fun anonId(month: YearMonth = YearMonth.now()): String = synchronized(this) {
+        val stored = identity.getString(KEY_ANON_ID, null)?.let { id ->
+            identity.getString(KEY_ANON_MONTH, null)?.let { AnonId.Stored(id, it) }
+        }
+        val resolved = AnonId.resolve(stored, month)
+        if (resolved != stored) identity.edit { putString(KEY_ANON_ID, resolved.id).putString(KEY_ANON_MONTH, resolved.month) }
+        resolved.id
+    }
 
     /** The joined event, or null when the device is not in an event. */
     var eventId: Int?
@@ -280,6 +295,8 @@ class DevicePrefs(context: Context) {
         /** Excluded from backup and device transfer (`data_extraction_rules.xml`). */
         const val DEVICE_PREFS_NAME = "attnd_device"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_ANON_ID = "log_anon_id"
+        private const val KEY_ANON_MONTH = "log_anon_month"
         private const val KEY_EVENT_ID = "event_id"
         private const val KEY_EVENT_CODE = "event_code"
         private const val KEY_ETAG = "bundle_etag"

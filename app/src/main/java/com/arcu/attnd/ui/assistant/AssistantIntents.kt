@@ -30,9 +30,9 @@ object AssistantIntents {
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            AppLog.caught(LogCategory.UI, where, e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.UI, where, LogLevel.WARNING)
         } catch (e: SecurityException) {
-            AppLog.caught(LogCategory.UI, where, e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.UI, where, LogLevel.WARNING)
         }
     }
 }

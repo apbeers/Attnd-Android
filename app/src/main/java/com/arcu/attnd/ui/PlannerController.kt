@@ -59,7 +59,7 @@ class PlannerController(
         val bundle = bundle() ?: return null
         if (!available()) return null
         val eventId = bundle.event.id
-        AppLog.info(LogCategory.PLANNER, LogEvent.PLANNER_REQUEST, "Plan requested ($source)", mapOf("source" to source) + Redact.textFields("query", request, AppLog.allowText))
+        AppLog.info(LogEvent.PLANNER_REQUEST, "Plan requested ($source)", mapOf("source" to source) + Redact.textFields("query", request, AppLog.allowText))
         _state.update { it.copy(isPlanning = true, error = null) }
         try {
             val now = Instant.now()
@@ -73,12 +73,12 @@ class PlannerController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.PLANNER, "plan.preferences", e, LogLevel.WARNING)
+                AppLog.caught(e, LogCategory.PLANNER, "plan.preferences", LogLevel.WARNING)
                 null
             }
             val preferences = PlanRequest.merge(model, rules)
             AppLog.log(
-                if (model != null) LogLevel.INFO else LogLevel.WARNING, LogCategory.PLANNER, LogEvent.PLANNER_EXTRACT,
+                if (model != null) LogLevel.INFO else LogLevel.WARNING, LogEvent.PLANNER_EXTRACT,
                 if (model != null) "Preferences from Gemini Nano" else "Preferences from the plain rules only",
                 mapOf(
                     "ms" to (System.nanoTime() - modelStarted) / 1_000_000, "ok" to (model != null),
@@ -106,7 +106,7 @@ class PlannerController(
         val plan = result.first
         val ms = (System.nanoTime() - started) / 1_000_000
         AppLog.info(
-            LogCategory.PLANNER, LogEvent.PLANNER_RUN, "Plan: ${plan.itemIds.size} items in $ms ms",
+            LogEvent.PLANNER_RUN, "Plan: ${plan.itemIds.size} items in $ms ms",
             mapOf(
                 "ms" to ms, "items" to plan.itemIds.size, "days" to plan.days.size,
                 "meals" to plan.days.sumOf { day -> day.entries.count { it is MealBreak } },

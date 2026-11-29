@@ -347,6 +347,7 @@ object AssistantTools {
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Logged by the controller: the router answers (assistant.error kind tool_loop).
                 made++
                 return outcome(null, "model: " + e.javaClass.simpleName)
             }

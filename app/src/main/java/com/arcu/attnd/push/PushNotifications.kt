@@ -14,7 +14,6 @@ import androidx.core.content.ContextCompat
 import com.arcu.attnd.MainActivity
 import com.arcu.attnd.R
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
@@ -81,7 +80,7 @@ object PushNotifications {
     @SuppressLint("MissingPermission") // checked by hasPermission()
     fun show(context: Context, title: String, body: String, notificationId: Int, serverNotificationId: Int? = null, silent: Boolean = false) {
         if (!hasPermission(context)) {
-            AppLog.info(LogCategory.PUSH, LogEvent.PUSH_DROPPED, "Not shown: no notification permission", mapOf("type" to "notification", "reason" to "no_permission"))
+            AppLog.info(LogEvent.PUSH_DROPPED, "Not shown: no notification permission", mapOf("type" to "notification", "reason" to "no_permission"))
             return
         }
         val pendingIntent = openNotificationsIntent(context, notificationId, serverNotificationId)
@@ -121,7 +120,7 @@ object PushNotifications {
     @Suppress("DEPRECATION")
     suspend fun currentToken(context: Context): String? {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            AppLog.info(LogCategory.PUSH, LogEvent.PUSH_TOKEN_FAILED, "Firebase not configured: no push token", mapOf("error" to "not_configured"))
+            AppLog.info(LogEvent.PUSH_TOKEN_FAILED, "Firebase not configured: no push token", mapOf("error" to "not_configured"))
             return null
         }
         return try {
@@ -129,7 +128,7 @@ object PushNotifications {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.warning(LogCategory.PUSH, LogEvent.PUSH_TOKEN_FAILED, "FCM token unavailable", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
+            AppLog.warning(LogEvent.PUSH_TOKEN_FAILED, "FCM token unavailable", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
             null
         }
     }

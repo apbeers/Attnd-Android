@@ -54,16 +54,31 @@ object LogUpload {
         return out
     }
 
-    /** The request body; [lines] are records already encoded by [LogJson]. */
-    fun body(session: String, reason: String, source: DiagnosticsSource, lines: List<String>): String = buildString {
-        append('{')
-        append("\"session\":").append(JsonPrimitive(session))
+    /**
+     * The v2 request body (API-032, docs/logging.md §4); [lines] are records already encoded by [LogJson].
+     * [session] is the debug code (`dev` / `debug_mode`), null for `error` uploads, which carry [anonId] instead.
+     */
+    fun body(
+        reason: String,
+        session: String?,
+        anonId: String?,
+        sessionId: String,
+        env: String,
+        source: DiagnosticsSource,
+        lines: List<String>,
+    ): String = buildString {
+        append("{\"v\":").append(LogCatalogue.RECORD_VERSION)
+        append(",\"source\":\"").append(LogContext.SOURCE).append('"')
         append(",\"platform\":\"android\"")
+        append(",\"env\":").append(JsonPrimitive(env))
         append(",\"reason\":").append(JsonPrimitive(reason))
+        anonId?.let { append(",\"anon_id\":").append(JsonPrimitive(it)) }
+        append(",\"session_id\":").append(JsonPrimitive(sessionId))
         append(",\"app\":").append(JsonPrimitive(source.app))
         append(",\"build\":").append(JsonPrimitive(source.build))
         append(",\"os\":").append(JsonPrimitive(source.os))
         append(",\"model\":").append(JsonPrimitive(source.model))
+        session?.let { append(",\"session\":").append(JsonPrimitive(it)) }
         append(",\"entries\":[")
         lines.forEachIndexed { i, line ->
             if (i > 0) append(',')
@@ -79,10 +94,82 @@ object LogUpload {
             ?: try {
                 ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - now.toEpochMilli()
             } catch (_: Exception) {
-                null
+                null // Not logged: an unreadable Retry-After means the usual back-off.
             }
             ?: return fallbackMs
         return ms.coerceIn(1_000, MAX_RETRY_AFTER_MS)
+    }
+}
+
+/**
+ * Production error uploads (docs/logging.md §4, `reason: "error"`): a record at warning or above
+ * ([triggers]) is sent with up to [LogCatalogue.BREADCRUMBS] records before it, marked `crumb: true`. Pure and
+ * not thread-safe (the uploader synchronises): [add] every written record in order, [take] what is due.
+ * Records from after an error wait as the next error's crumbs; each record is sent at most once.
+ */
+class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private val maxPending: Int = MAX_PENDING) {
+    private val recent = ArrayDeque<LogRecord>()
+    private val pending = ArrayList<Pair<LogRecord, Boolean>>()
+
+    val hasPending: Boolean get() = pending.isNotEmpty()
+
+    /** Adds one written record; true when it is an error to upload. */
+    fun add(record: LogRecord): Boolean {
+        if (!triggers(record)) {
+            recent.addLast(record)
+            while (recent.size > crumbs) recent.removeFirst()
+            return false
+        }
+        recent.forEach { pending += it to true }
+        recent.clear()
+        pending += record to false
+        // Offline for a long time: keep the newest (the oldest crumbs go first).
+        while (pending.size > maxPending) pending.removeAt(0)
+        return true
+    }
+
+    /** Everything due, oldest first (record to crumb), and forgets it. */
+    fun take(): List<Pair<LogRecord, Boolean>> = pending.toList().also { pending.clear() }
+
+    /** A failed upload: the records go back in front of anything newer. */
+    fun putBack(entries: List<Pair<LogRecord, Boolean>>) {
+        pending.addAll(0, entries)
+        while (pending.size > maxPending) pending.removeAt(0)
+    }
+
+    companion object {
+        const val MAX_PENDING = 500
+
+        /** Warning or above, except the logging system's own lines (an upload failing must not upload). */
+        fun triggers(record: LogRecord): Boolean = record.level >= LogLevel.WARNING && record.cat != LogCategory.LOGGING
+    }
+}
+
+/**
+ * At most [MAX_PER_HOUR] error uploads per hour (docs/logging.md §4): a fixed window from the first upload,
+ * stored as `start|count` so a restart doesn't reset it.
+ */
+data class ErrorUploadBudget(val windowStartMs: Long = 0L, val count: Int = 0) {
+    /** Whether one more upload may go at [nowMs], and the budget after it. */
+    fun spend(nowMs: Long): Pair<Boolean, ErrorUploadBudget> {
+        val fresh = nowMs - windowStartMs >= HOUR_MS || nowMs < windowStartMs
+        val current = if (fresh) ErrorUploadBudget(nowMs, 0) else this
+        return if (current.count >= MAX_PER_HOUR) false to current else true to current.copy(count = current.count + 1)
+    }
+
+    /** When the window allows the next upload. */
+    fun nextAllowedMs(nowMs: Long): Long = if (count >= MAX_PER_HOUR && nowMs - windowStartMs < HOUR_MS) windowStartMs + HOUR_MS else nowMs
+
+    fun encode(): String = "$windowStartMs|$count"
+
+    companion object {
+        const val MAX_PER_HOUR = 20
+        const val HOUR_MS = 60 * 60 * 1000L
+
+        fun decode(text: String?): ErrorUploadBudget {
+            val parts = text?.split('|')?.takeIf { it.size == 2 } ?: return ErrorUploadBudget()
+            return ErrorUploadBudget(parts[0].toLongOrNull() ?: 0L, parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0)
+        }
     }
 }
 

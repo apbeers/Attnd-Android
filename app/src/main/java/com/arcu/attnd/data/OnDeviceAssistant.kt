@@ -48,12 +48,12 @@ class OnDeviceAssistant {
         return try {
             Generation.getClient().also { client = it }
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.ASSISTANT, "genai.client", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.ASSISTANT, "genai.client", LogLevel.WARNING)
             clientFailed = true
             null
         } catch (e: LinkageError) {
             // Play services / AICore classes missing on this build of the OS.
-            AppLog.caught(LogCategory.ASSISTANT, "genai.client", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.ASSISTANT, "genai.client", LogLevel.WARNING)
             clientFailed = true
             null
         }
@@ -71,7 +71,7 @@ class OnDeviceAssistant {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.ASSISTANT, "genai.status", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.ASSISTANT, "genai.status", LogLevel.WARNING)
             AssistantAvailability.UNAVAILABLE
         }
     }

@@ -4,7 +4,6 @@ import com.arcu.attnd.data.api.UsageEntryDto
 import com.arcu.attnd.data.api.UsageRequest
 import com.arcu.attnd.data.net.ApiException
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.UsageAggregator
 import com.arcu.attnd.domain.UsageEntry
@@ -90,13 +89,13 @@ class UsageReporter(
 
     private suspend fun send(batch: Batch, retry: Boolean = false): Boolean = try {
         sender(batch.eventId, UsageRequest(events = batch.entries))
-        AppLog.debug(LogCategory.NET, LogEvent.USAGE_FLUSHED, "Usage sent", mapOf("entries" to batch.entries.size, "status" to 200, "retry" to retry))
+        AppLog.debug(LogEvent.NET_USAGE_FLUSHED, "Usage sent", mapOf("entries" to batch.entries.size, "status" to 200, "retry" to retry))
         true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         AppLog.debug(
-            LogCategory.NET, LogEvent.USAGE_FLUSHED, "Usage not sent (${AppLog.errorKind(e)})",
+            LogEvent.NET_USAGE_FLUSHED, "Usage not sent (${AppLog.errorKind(e)})",
             mapOf("entries" to batch.entries.size, "status" to ((e as? ApiException)?.code ?: 0), "retry" to retry),
         )
         false

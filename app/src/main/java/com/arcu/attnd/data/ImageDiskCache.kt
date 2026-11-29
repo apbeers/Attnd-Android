@@ -4,6 +4,7 @@ import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.ImageCachePlan
 import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
+import com.arcu.attnd.domain.LogLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -176,11 +177,11 @@ class ImageDiskCache(
         if (stale.isNotEmpty()) {
             var bytes = 0L
             val deleted = stale.count { name -> File(dir, name).let { file -> val size = file.length(); file.delete().also { if (it) bytes += size } } }
-            AppLog.debug(LogCategory.STORAGE, LogEvent.IMAGES_PRUNED, "Deleted $deleted unreferenced images", mapOf("files" to deleted, "bytes" to bytes))
+            AppLog.debug(LogEvent.STORAGE_IMAGES_PRUNED, "Deleted $deleted unreferenced images", mapOf("files" to deleted, "bytes" to bytes))
         }
         if (missing.isNotEmpty()) {
             AppLog.debug(
-                LogCategory.STORAGE, LogEvent.IMAGES_PREFETCH, "Images prefetched: ${fetched.get()} of ${missing.size}",
+                LogEvent.STORAGE_IMAGES_PREFETCH, "Images prefetched: ${fetched.get()} of ${missing.size}",
                 mapOf("total" to urls.size, "fetched" to fetched.get(), "failed" to failures.get(), "ms" to (System.nanoTime() - started) / 1_000_000),
             )
         }
@@ -191,7 +192,8 @@ class ImageDiskCache(
         if (!ImageCachePlan.isRemote(url)) return@withContext ImageFetch.Failed
         val connection = try {
             URI(url).toURL().openConnection() as HttpURLConnection
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.caught(e, LogCategory.STORAGE, "image_url", LogLevel.WARNING)
             return@withContext ImageFetch.Failed
         }
         val started = System.nanoTime()
@@ -202,7 +204,7 @@ class ImageDiskCache(
             connection.readTimeout = 30_000
             connection.instanceFollowRedirects = true
             if (connection.responseCode !in 200..299) {
-                AppLog.warning(LogCategory.NET, LogEvent.IMAGE_FAILED, "Image download ${connection.responseCode}", mapOf("error" to "http", "status" to connection.responseCode))
+                AppLog.warning(LogEvent.NET_IMAGE_FAILED, "Image download ${connection.responseCode}", mapOf("error" to "http", "status" to connection.responseCode))
                 return@withContext ImageFetch.Failed
             }
             // A captive portal or error page answering 200 must not be stored as the image.
@@ -213,7 +215,7 @@ class ImageDiskCache(
                 tmp.outputStream().use { output -> copyAtMost(input, output, ImageCachePlan.MAX_FILE_BYTES) }
             }
             AppLog.debug(
-                LogCategory.NET, LogEvent.IMAGE_FETCHED, "Image downloaded",
+                LogEvent.NET_IMAGE_FETCHED, "Image downloaded",
                 mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "bytes" to written, "status" to connection.responseCode),
             )
             when {
@@ -225,7 +227,7 @@ class ImageDiskCache(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.warning(LogCategory.NET, LogEvent.IMAGE_FAILED, "Image download failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
+            AppLog.warning(LogEvent.NET_IMAGE_FAILED, "Image download failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
             ImageFetch.Failed
         } finally {
             tmp.delete() // no-op after a successful rename

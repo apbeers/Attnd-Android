@@ -6,7 +6,6 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.Trace
@@ -22,34 +21,43 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * The app's [LogSink] (logging spec §2): `android.util.Log` with the tag `Attnd/<cat>`, plus the ring
- * buffer ([LogStore]) written by one background thread, so callers never touch the disk. Also tracks
- * what every record carries: foreground/background (started activities), the network (`wifi` / `cell` /
- * `none` / `other`), the joined event and the debug code; and maps `Trace` sections.
+ * The app's [LogSink] (record v2): `android.util.Log` with the tag `Attnd/<cat>`, plus the ring buffer
+ * ([LogStore]) written by one background thread, so callers never touch the disk. Also keeps two parts of
+ * [LogContext] current: foreground/background (started activities) and the network (`wifi` / `cell` / `none` /
+ * `other`); and maps `Trace` sections.
  */
 class AndroidLogSink(
     application: Application,
     private val store: LogStore,
-    private val app: String,
-    private val build: String,
-    private val eventId: () -> Int?,
 ) : LogSink {
 
-    private val os = "Android ${Build.VERSION.RELEASE}"
-    private val model = "${Build.MANUFACTURER} ${Build.MODEL}".take(48)
+    /** The debug code every record carries while a session runs ([LogContext.diag]). */
+    var diag: String?
+        get() = LogContext.diag
+        set(value) {
+            LogContext.diag = value
+        }
 
-    @Volatile
-    var diag: String? = null
-
-    @Volatile
-    private var net: String = "none"
+    private var net: String
+        get() = LogContext.net
+        set(value) {
+            LogContext.net = value
+        }
 
     @Volatile
     private var startedActivities = 0
+        set(value) {
+            field = value
+            LogContext.state = if (value > 0) "fg" else "bg"
+        }
 
     /** How many records were just written, for the uploader's wake-up (it reads the store itself). */
     @Volatile
     var onWritten: ((Int) -> Unit)? = null
+
+    /** The records just written, with their `seq`, in order (the production error uploads; writer thread). */
+    @Volatile
+    var onRecords: ((List<LogRecord>) -> Unit)? = null
 
     /** Records dropped because the writer fell behind (reported as `logging.dropped`). */
     private val dropped = java.util.concurrent.atomic.AtomicInteger(0)
@@ -91,7 +99,7 @@ class AndroidLogSink(
                         if (now != net) {
                             net = now
                             AppLog.info(
-                                LogCategory.NET, LogEvent.REACHABILITY, "Network: $now",
+                                LogEvent.NET_REACHABILITY, "Network: $now",
                                 mapOf("net" to now, "expensive" to !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)),
                             )
                         }
@@ -99,29 +107,19 @@ class AndroidLogSink(
 
                     override fun onLost(network: Network) {
                         net = "none"
-                        AppLog.info(LogCategory.NET, LogEvent.REACHABILITY, "Network: none", mapOf("net" to "none"))
+                        AppLog.info(LogEvent.NET_REACHABILITY, "Network: none", mapOf("net" to "none"))
                     }
                 }
             )
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
             // No network state (permission or service missing): records say "none".
+            AppLog.caught(e, LogCategory.NET, "network_callback", LogLevel.WARNING)
         }
         writer.start()
     }
 
     /** Offline according to the system (for `perf_api_error` = offline). */
     val isOffline: Boolean get() = net == "none"
-
-    override fun context(): LogContext = LogContext(
-        app = app,
-        build = build,
-        os = os,
-        model = model,
-        state = if (isForeground) "fg" else "bg",
-        net = net,
-        eventId = eventId(),
-        diag = diag,
-    )
 
     override fun monoMs(): Long = SystemClock.elapsedRealtime()
 
@@ -145,17 +143,19 @@ class AndroidLogSink(
                 val first = queue.poll(30, TimeUnit.SECONDS) ?: continue
                 batch += first
                 queue.drainTo(batch, 499)
-                store.append(batch)
+                val sequenced = store.append(batch)
                 val written = batch.size
                 batch.clear()
                 onWritten?.invoke(written)
+                onRecords?.invoke(sequenced)
                 val lost = dropped.getAndSet(0)
                 if (lost > 0) {
-                    AppLog.warning(LogCategory.LOGGING, LogEvent.DROPPED, "$lost log records dropped", mapOf("count" to lost, "reason" to "rate"))
+                    AppLog.warning(LogEvent.LOGGING_DROPPED, "$lost log records dropped", mapOf("count" to lost, "reason" to "rate"))
                 }
             } catch (_: InterruptedException) {
-                return
+                return // Not logged: the process is shutting the writer down.
             } catch (_: Exception) {
+                // Not logged: the writer thread can't log its own failure (it would queue into itself).
                 batch.clear()
             }
         }
