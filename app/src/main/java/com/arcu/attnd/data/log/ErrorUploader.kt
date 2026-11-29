@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 /**
- * Production error uploads (API-032, docs/logging.md §4): in release builds outside debug mode, every record at
+ * Production error uploads (API-032, docs/shared/logging.md §4): in release builds outside debug mode, every record at
  * warning or above goes to `POST diagnostics/logs/` with up to 50 records before it (`crumb: true`), `reason:
  * "error"`, the month's `anon_id` and the launch's `session_id`, no debug code. Uploads wait [debounceMs] so a
  * burst of errors is one upload, and at most 20 go per hour ([ErrorUploadBudget], stored). `429` / `503` wait

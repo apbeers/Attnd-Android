@@ -7,7 +7,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 
 /**
- * Where a record's envelope comes from (record v2, attnd-web docs/logging.md §2–3): the process facts, set once
+ * Where a record's envelope comes from (record v2, attnd-web docs/shared/logging.md §2–3): the process facts, set once
  * at launch ([process]), and the context set at boundaries: the joined event ([eventId]), the screen
  * ([screen], from the selected tab / opened detail / sheet), foreground / background ([state]) and the network
  * ([net], both from `AndroidLogSink`), the debug code ([diag]), the running API call ([reqId], a coroutine
@@ -111,7 +111,7 @@ object LogContext {
 }
 
 /**
- * The monthly anonymous id (docs/logging.md §2): made on the first launch of each calendar month (device time
+ * The monthly anonymous id (docs/shared/logging.md §2): made on the first launch of each calendar month (device time
  * zone) and kept until the month ends; random, never derived from the device id, only ever sent in log uploads.
  */
 object AnonId {

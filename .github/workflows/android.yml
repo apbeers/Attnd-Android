@@ -20,7 +20,7 @@ name: Android
 
 # LEAN MODE (early build-out, Nov 2026): the pipeline never runs on push or pull requests, only when started
 # by hand (Actions → Android → Run workflow, choose the branch). The integration matrix additionally needs the
-# repository variable CI_FULL = 'true'. Full pipeline + how to restore it: attnd-web docs/CI_PIPELINES.md.
+# repository variable CI_FULL = 'true'. Full pipeline + how to restore it: attnd-web docs/system/ci-pipelines.md.
 on:
   workflow_dispatch:
     inputs:
@@ -49,6 +49,8 @@ jobs:
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
     steps:
       - uses: actions/checkout@v7
+      - name: Docs check
+        run: python3 scripts/docs/check.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

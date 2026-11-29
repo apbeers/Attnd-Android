@@ -1,0 +1,38 @@
+---
+kind: reference
+summary: Relative time, distance units, the arrow and heading, walking routes, glanceables, peek, updates badge, tags, urgent, screenshot mode.
+read-when: changing glanceables, distances, the compass, walking routes, map pins or the updates badge
+owns:
+  - "app/src/main/java/com/arcu/attnd/domain/RelativeTime.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/Geo.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/Walking.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/Glance.kt"
+  - "app/src/main/java/com/arcu/attnd/data/DeviceSensors.kt"
+  - "app/src/main/java/com/arcu/attnd/data/WalkRouter.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/components/Glance.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/MapTab.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/screens/MapScreen.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/screens/LocationsScreen.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/screens/ScheduleScreen.kt"
+  - "app/src/main/java/com/arcu/attnd/ui/screens/NotificationsScreen.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/MapCamera.kt"
+  - "app/src/test/java/com/arcu/attnd/unit/RelativeTimeTest.kt"
+  - "app/src/test/java/com/arcu/attnd/unit/GeoTest.kt"
+  - "app/src/test/java/com/arcu/attnd/unit/WalkingTest.kt"
+  - "app/src/test/java/com/arcu/attnd/unit/GlanceTest.kt"
+shared:
+  - shared/glance.md
+---
+# Glance, distances, walking, hearts (Android)
+
+## Glance, distances, walking routes, hearts (shared spec with iOS, wave 1)
+
+Everything is on the device; pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `GeoTest`, `WalkingTest`, `GlanceTest`, `HeartsTest`; fixed now Sat 2:00 PM America/Chicago, en_US; same decisions as iOS).
+- **Relative time** (`RelativeTime`): no end / an end not after the start = start + 1 h; ending exactly now is "Ended"; "Started just now" (< 1 min), "Started 20 min ago", "Now" (long form adds " · ends 8:30 PM", "· ends Sun 1:00 AM" on another day); "Starting now", "in 12 min", "in 3 h 20 min" (< 6 h), "today 7:30 PM", "tomorrow 7:30 PM", "in 3 days", "in 1 week" (days/7, < 5 weeks), calendar months/years (≥ 1). Minutes round down. Used by schedule rows (updates every 30 s with `rememberNow`), schedule detail (long form), location schedules, peek and the launch screen's nearby events (`forNearby`: the event's start, else `starts_in_hours` turned into a date; without an end it lasts until the end of its first day). Search subtitles keep absolute times.
+- **Distance** (`DistanceFormat`, `DistanceUnits.forRegion`): US/GB/LR/MM → feet under 0.1 mi (nearest 10, min 10), miles with one decimal under 10, whole miles; elsewhere metres under 1 km (nearest 10), km with one decimal under 10. Locale decimal separator. Spoken: feet/miles/meters/kilometers. Haversine, R = 6,371,000 m. "Here" under 20 m.
+- **Arrow** (`DistanceArrow` in `ui/components/Glance.kt`, `Geo.direction`): bearing − heading (true north), animated the short way; hidden without a heading, with negative heading accuracy, with approximate location only, or a fix worse than 100 m (`Geo.arrowAllowed`); content description "Northeast, 0.6 miles" (8 points centred on 0°, 45°, …). Shown on nearby events, location rows/cards/detail, the map card, location search results, schedule detail. `HeadingSource` uses `FusedOrientationProviderClient` (play-services-location 21.4.0, 200 ms) and falls back to the rotation-vector sensor (+ declination); both are display-rotation corrected and run only while a composable showing an arrow is visible and resumed (`rememberHeading`, `LifecycleResumeEffect`, reference counted). `UserLocationSource` (fused, high accuracy, 5 s) likewise (`rememberUserLocation`); nothing without the location permission.
+- **Walking** (`Walking`): estimate = straight × 1.2 ÷ 1.3 m/s, minutes rounded up (min 1, "1 h 6 min"); only within 8,000 m. Rows (schedule rows, detail, peek): `WalkTime` → "8 min walk" or "You're here" under 20 m. Map: tapping a pin selects it (no info window) and shows `SelectedLocationCard` (now/next, distance + arrow, heart, Details, Directions → Google Maps; the app never navigates) and, within 8 km with permission, a route: `WalkRouter` POSTs `https://routes.googleapis.com/directions/v2:computeRoutes` (`travelMode: WALK`) with `X-Goog-Api-Key` = `MAPS_API_KEY`, `X-Goog-FieldMask: routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline`, `X-Android-Package` and `X-Android-Cert` (SHA-1 of the current signing certificate, upper-case hex without colons, `AppSignature` via `PackageManager` signing info); `EncodedPolyline.decode` is our own. A route longer than 2.5 × the straight line, no route, offline or any error (e.g. a debug build the key's app restriction rejects) → the estimate as a dashed straight line, "about 8 min walk"; a route reads "12 min walk · 0.6 mi". One result is cached per location and reused while the user is within 50 m of where it was computed; failures aren't cached. The Routes API must be enabled for the key (attnd-web `SETUP.md`).
+- **Glanceables** (`Glance`): pins (`MarkerComposable` / `clusterItemContent`) get a live dot when something is in progress there and "Next 7:30" (no AM/PM) when the next item starts within 3 h; a **Now playing** strip under the map chips ("Main Stage · Prairie Lights", items in progress at locations with coordinates, by start, location order, id; tap → select); location rows/cards/detail show "Now: X · Next 8:30 Y" ("Next Sun 10:00 Y" on another day; now = the earliest-starting item in progress); schedule rows show the relative time, a thin progress bar while in progress and the walk time. **Peek**: long-press a location or schedule row (`ListItem(onLongClick)`, cards `combinedClickable`) → `PeekSheet` (`ModalBottomSheet`: key info, Heart, Show on map, Open). **Updates**: the Updates navigation item has an unread badge (`UnreadUpdates`: updates with a send time after the tab was last seen, every dated one before it was ever seen; seen = max(now, newest send time) while the tab is visible; per event in `DevicePrefs`), and the newest unread update sent within 24 h is a dismissible `UpdateBanner` above the other tabs (dismissed id per event).
+- **Hearts** (`Hearts`, `HeartStore`, `HeartButton`; since phase 3b My schedule's heart, see My schedule): on schedule items and locations in rows, cards, details, the map card, search results and the peek; stored per event in `DevicePrefs` (SharedPreferences, included in Auto Backup) and kept after leaving. A **My Schedule** filter chip on Locations and the Map (once My schedule has a place, its items' places included); none on Schedule (its My Schedule section instead); the search sheet's My Schedule chip. `EventActions` (`LocalEventActions`, provided in `AttndApp` around `EventShell`) carries hearts, the toggle and "Show on map" (`EventViewModel.showOnMap` → `mapFocusLocationId`) so rows don't thread them through every list.
+- **Tags** (API-010) arrive lower case (`EventLocation.tags`, `ScheduleItem.tags`): filter and search them as sent; `Tags.display` capitalises for display only ("Live music · Free"). **Urgent** notifications (API-011, `EventNotification.priority`, unknown → normal) are highlighted in the Updates list (error container, "Urgent", warning icon), the update banner and the search detail; for the urgent push channel and the Live Update see Push Notifications and Planner & Live Update.
+- **Screenshot mode** (`LocalScreenshotMode`): no location tracking (no distances, arrows, walk times, routes), no map glance features (live dots, "Next" labels, Now playing), no unread badge or update banner; no onboarding, planner, Live Update or reminders (`LiveUpdateController.suspended`).

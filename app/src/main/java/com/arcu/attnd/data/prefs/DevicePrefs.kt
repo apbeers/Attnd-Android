@@ -52,7 +52,7 @@ class DevicePrefs(context: Context) {
         }
 
     /**
-     * The logs' monthly anonymous id (docs/logging.md §2), in the device file (not backed up, so a restored
+     * The logs' monthly anonymous id (docs/shared/logging.md §2), in the device file (not backed up, so a restored
      * phone gets its own): the stored one while it is from this calendar month, else a new random one. Never
      * derived from [deviceId]; only ever sent with log uploads.
      */

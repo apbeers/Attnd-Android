@@ -42,7 +42,7 @@ data class DiagnosticsState(
 }
 
 /**
- * Debug mode, levels and uploads (docs/logging.md §4). Production keeps `info` and above on the device and
+ * Debug mode, levels and uploads (docs/shared/logging.md §4). Production keeps `info` and above on the device and
  * uploads each warning or error with up to 50 records before it ([ErrorUploader], anonymous, ≤ 20 an hour),
  * until the user turns on debug logging for 10 minutes (a new random `D-XXXXX` code; everything uploads from
  * when it is turned on, nothing from before); the session's expiry is stored, so it ends on time across restarts. Dev builds keep one code per install and always log `debug` and upload; local

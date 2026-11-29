@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Debug mode and log levels (docs/logging.md §4). Production (release): [RELEASE_LEVEL] (`info`) and above on
+ * Debug mode and log levels (docs/shared/logging.md §4). Production (release): [RELEASE_LEVEL] (`info`) and above on
  * the device, each warning or error uploaded with its breadcrumbs (`reason: "error"`), until the user turns on
  * debug logging for [DURATION_MS] (About & support): level `debug` and everything uploaded from the moment it is
  * turned on (no pre-roll of what came before), then back to normal; the

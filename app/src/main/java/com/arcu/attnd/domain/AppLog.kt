@@ -17,7 +17,7 @@ interface LogSink {
 }
 
 /**
- * The logging facade (record v2, attnd-web docs/logging.md §3): `AppLog.warning(LogEvent.NET_REQUEST_FAILED, "GET … failed",
+ * The logging facade (record v2, attnd-web docs/shared/logging.md §3): `AppLog.warning(LogEvent.NET_REQUEST_FAILED, "GET … failed",
  * "status" to 500)`. The event comes from the generated catalogue ([LogEvent]), which gives the category and,
  * with [log] (no level), the default level. The level is checked first (nothing is built below [minLevel]);
  * every message and field passes [Redact]; the envelope comes from [LogContext]; the sink writes off the main

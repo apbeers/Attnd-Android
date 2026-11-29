@@ -32,7 +32,7 @@ import kotlin.math.ceil
  *   (never for a time / reminder change, a restore, the migration or a rejoin).
  * - Migration ([migrate], once per event): hearted items become item entries, hearted places saved
  *   places; an older build's stored plan is absorbed once ([absorb], `source: planner`).
- * - One list (owner, Nov 22, 2026; Attnd-Web `docs/specs/one_list_spec.md`): My schedule is the only
+ * - One list (owner, Nov 22, 2026; Attnd-Web `docs/shared/my-schedule.md`): My schedule is the only
  *   stored list. Each entry knows who added it ([ScheduleEntry.source]: you / planner / assistant /
  *   shared) and why ([ScheduleEntry.reason]). The planner is a function: its plan is diffed against My
  *   schedule into a [ScheduleProposal] ([proposal]: adds and removes with reasons; it only removes its
@@ -666,7 +666,7 @@ data class OrganizerChange(val itemId: Int, val name: String, val kind: Kind) {
     }
 }
 
-// ── One list (owner, Nov 22, 2026; Attnd-Web docs/specs/one_list_spec.md) ────
+// ── One list (owner, Nov 22, 2026; Attnd-Web docs/shared/my-schedule.md) ────
 
 /**
  * Edits to My schedule the planner (or an edit, version, swap, sequence, shared plan) proposes:

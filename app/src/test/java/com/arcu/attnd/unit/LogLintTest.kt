@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Source checks over `src/main` (docs/logging.md §3):
+ * Source checks over `src/main` (docs/shared/logging.md §3):
  * - no silent catch: every `catch` block logs (`AppLog.…`), rethrows, catches `CancellationException`, says where it
  *   is logged (`Logged by …` / `Logged below …` / `Logged in …`) or says why not in a comment `Not logged: <reason>`
  *   (the allowlist, kept next to the code);

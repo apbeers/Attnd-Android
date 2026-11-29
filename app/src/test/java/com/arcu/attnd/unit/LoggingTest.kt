@@ -35,7 +35,7 @@ import java.time.Instant
 import java.time.YearMonth
 import kotlin.random.Random
 
-/** Record format v2 (attnd-web docs/logging.md): the envelope, levels, the facade, the viewer filter and debug mode. */
+/** Record format v2 (attnd-web docs/shared/logging.md): the envelope, levels, the facade, the viewer filter and debug mode. */
 class LoggingTest {
 
     private val context = RecordContext(

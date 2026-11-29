@@ -51,7 +51,7 @@ enum class LogCategory(val wire: String) {
 }
 
 /**
- * What a record carries besides its call-site parts (record v2 envelope, docs/logging.md §2): the process facts
+ * What a record carries besides its call-site parts (record v2 envelope, docs/shared/logging.md §2): the process facts
  * (`source`, `env`, `app`, `build`, `os`, `model`) and the context at the moment it was logged (`state`, `net`,
  * `event_id`, `req_id`, `session_id`, `anon_id`, `diag`, `screen`). Built by [LogContext.snapshot].
  */

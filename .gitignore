@@ -14,7 +14,8 @@
 .cxx
 local.properties
 .env
-.claude/
+.claude/*
+!.claude/rules/
 signing.properties
 *.jks
 *.keystore

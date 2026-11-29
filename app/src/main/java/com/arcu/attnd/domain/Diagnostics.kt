@@ -55,7 +55,7 @@ object LogUpload {
     }
 
     /**
-     * The v2 request body (API-032, docs/logging.md §4); [lines] are records already encoded by [LogJson].
+     * The v2 request body (API-032, docs/shared/logging.md §4); [lines] are records already encoded by [LogJson].
      * [session] is the debug code (`dev` / `debug_mode`), null for `error` uploads, which carry [anonId] instead.
      */
     fun body(
@@ -102,7 +102,7 @@ object LogUpload {
 }
 
 /**
- * Production error uploads (docs/logging.md §4, `reason: "error"`): a record at warning or above
+ * Production error uploads (docs/shared/logging.md §4, `reason: "error"`): a record at warning or above
  * ([triggers]) is sent with up to [LogCatalogue.BREADCRUMBS] records before it, marked `crumb: true`. Pure and
  * not thread-safe (the uploader synchronises): [add] every written record in order, [take] what is due.
  * Records from after an error wait as the next error's crumbs; each record is sent at most once.
@@ -146,7 +146,7 @@ class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private v
 }
 
 /**
- * At most [MAX_PER_HOUR] error uploads per hour (docs/logging.md §4): a fixed window from the first upload,
+ * At most [MAX_PER_HOUR] error uploads per hour (docs/shared/logging.md §4): a fixed window from the first upload,
  * stored as `start|count` so a restart doesn't reset it.
  */
 data class ErrorUploadBudget(val windowStartMs: Long = 0L, val count: Int = 0) {
