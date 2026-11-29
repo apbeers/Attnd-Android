@@ -360,8 +360,17 @@ private fun AboutSection(info: SupportInfo) {
             Spacer(Modifier.width(8.dp))
             Text(if (copied) "Copied" else "Copy support info")
         }
+        // Who provides Attnd (owner, Nov 29, 2026): the LLC, never a person; as attnd-web's legal line.
+        Text(
+            "Attnd is a service of $LEGAL_NAME. © ${java.time.Year.now()} $LEGAL_NAME.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
+
+/** The legal entity that provides Attnd (attnd-web `LEGAL_NAME`). */
+const val LEGAL_NAME = "Attnd, LLC"
 
 /**
  * Dev and debug builds (iOS "Test server: Production / Dev"): picks the server for the next launch. Switching
