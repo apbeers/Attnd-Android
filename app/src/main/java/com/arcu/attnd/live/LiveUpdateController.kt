@@ -57,7 +57,7 @@ import java.time.Instant
  * join"); in the background it appears 2 h before the day's first entry and keeps updating once up.
  * The Live Update only while "Follow on Lock Screen" is on for the joined event ([PlanStore.follows], on by default),
  * reminders while they are on ([PlanStore.reminders], default: the same); never in screenshot mode
- * ([suspended]). It follows My schedule (one list, Nov 22, 2026: no separate plan); with the user's
+ * ([suspended]), except the Live Update shot ([screenshot]). It follows My schedule (one list, Nov 22, 2026: no separate plan); with the user's
  * position, My schedule's next item's departure time switches the Live Update to "Leave now" (assistant spec §6, [LiveAssist.runningLate]).
  */
 class LiveUpdateController(
@@ -87,6 +87,13 @@ class LiveUpdateController(
     @Volatile
     var suspended: Boolean = false
 
+    /**
+     * The store screenshot of the Live Update (`ScreenshotScreen.LIVE`): it follows the event whatever "Follow on
+     * Lock Screen" says, without reminders, the urgent mode or wake-ups, and writes nothing to the device.
+     */
+    @Volatile
+    var screenshot: Boolean = false
+
     fun requestRefresh() {
         scope.launch { refresh() }
     }
@@ -115,8 +122,9 @@ class LiveUpdateController(
         val heartsNow = hearts.hearts(eventId)
         // My schedule's day view (one list: derived, never stored): running late and "Leave now".
         val plan = mySchedules.dayPlan(eventId, bundle)
-        val follows = plans.follows(eventId, heartsNow)
-        val remindersOn = plans.reminders(eventId, heartsNow)
+        val shot = screenshot
+        val follows = shot || plans.follows(eventId, heartsNow)
+        val remindersOn = !shot && plans.reminders(eventId, heartsNow)
         if (!follows && !remindersOn) {
             stop(reason = "unfollowed")
             return
@@ -142,7 +150,7 @@ class LiveUpdateController(
             places = mine.entries.filter { it.kind == ScheduleEntryKind.PLACE && it.at != null },
         )
         val (due, later) = LiveFollow.dueReminders(reminders, now, shown, plans.remindersPending(eventId))
-        plans.setRemindersPending(eventId, later.map { it.shownKey }.toSet())
+        if (!shot) plans.setRemindersPending(eventId, later.map { it.shownKey }.toSet())
         due.forEach { reminder ->
             val target = reminder.locationId?.let { OpenTarget.Location(it) } ?: OpenTarget.ScheduleItem(reminder.itemId)
             LiveNotifications.showReminder(appContext, eventId, reminder.shownKey, target, reminder.title, reminder.body)
@@ -155,7 +163,7 @@ class LiveUpdateController(
         val day = if (follows) LiveFollow.followDay(inputs, eventStart, now, zone) else null
         val summaryDay = if (follows) LiveFollow.endedToday(inputs, eventStart, now, zone, day) else null
         val urgent = LiveFollow.urgent(bundle.notifications, plans.dismissedUrgent(eventId), plans.urgent(eventId), now)
-            ?.takeIf { follows }
+            ?.takeIf { follows && !shot }
         val showing = LiveNotifications.isShowing(appContext)
         val decision = LiveFollow.decision(day, now, zone)
         // Starts on join (iOS batch 7): in the foreground it posts at once, even for a day ahead; in the
@@ -177,7 +185,7 @@ class LiveUpdateController(
         state?.content?.lateState?.let { logRunningLate(late!!, bundle) }
 
         // Not reposted on a day the user swiped it away.
-        val dismissedToday = plans.liveDismissedOn(eventId) == today.toString()
+        val dismissedToday = !shot && plans.liveDismissedOn(eventId) == today.toString()
         if (state != null && !dismissedToday) post(bundle, state) else cancelLive(if (dismissedToday) "user" else "day_over")
 
         val reminderWakes = later.map { it.fireAt.minus(LiveFollow.REMINDER_EARLY) }
@@ -191,7 +199,7 @@ class LiveUpdateController(
         else LiveFollow.nextWake(day ?: summaryDay, now, showing = state != null && !dismissedToday, urgent = urgent, extra = reminderWakes)
         // Assistant spec §6: also wake at My schedule's next item's departure time (running late).
         val leaveBy = if (day?.followsHearts == true && plan != null && late == null) nextLeaveBy(plan, bundle, now, user, skipped) else null
-        schedule(listOfNotNull(wake, leaveBy).minOrNull())
+        schedule(if (shot) null else listOfNotNull(wake, leaveBy).minOrNull())
     }
 
     private fun post(bundle: EventBundle, state: LiveState) {

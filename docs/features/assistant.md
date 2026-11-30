@@ -60,8 +60,10 @@ Everything is local: no server or API change, and the typed text only ever goes 
 ## Who gets it
 
 The floating **Ask Attnd** button (`AutoAwesome`) shows on phones where `checkStatus()` isn't UNAVAILABLE (AVAILABLE,
-DOWNLOADABLE, DOWNLOADING; `AppUiState.planButton`); other phones get the plain search button and search sheet. Never in
-screenshot mode. Ask Attnd is a full-screen destination over the tabs (`AppUiState.planOpen`, Close / Back;
+DOWNLOADABLE, DOWNLOADING; `AppUiState.planButton`); other phones get the plain search button and search sheet. In
+screenshot mode only in the Home, Ask Attnd and Live Update shots; the Ask Attnd shot opens the chat with "What's on
+now?" (the router) and "Plan the rest of my day" (the plain rules, a proposal card, nothing applied), with the chat,
+the conversation and My schedule kept in memory (`PlanStore.useMemory`, `ScheduleStore.useMemory`). Ask Attnd is a full-screen destination over the tabs (`AppUiState.planOpen`, Close / Back;
 `PlanDestination` in `ui/AttndApp.kt`) opened by the button, plan links (`attnd-open://<e>/plan`), proposals
 (`AssistantHost.onProposal`), shared `/p/` links and onboarding examples.
 - **While the model still has to download** (DOWNLOADABLE / DOWNLOADING) the chat opens with a small card (Download /

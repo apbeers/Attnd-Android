@@ -79,7 +79,8 @@ implements them. Pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `Ge
 - **Tags** arrive in `EventLocation.tags` / `ScheduleItem.tags`; **urgent** is `EventNotification.priority` (unknown →
   normal).
 - **Screenshot mode** (`LocalScreenshotMode`): the shared exclusions; the Live Update and reminders stop through
-  `LiveUpdateController.suspended`.
+  `LiveUpdateController.suspended`, except the Live Update shot (`LiveUpdateController.screenshot`: it follows the
+  event whatever Follow says, with no reminders, urgent mode, wake-ups or stored state).
 
 ## Differences from the shared rules
 

@@ -38,7 +38,8 @@ implements them. Pure rules in `domain/` with JVM tests on the shared fixture (`
   `merge`, `looksLikePlan`, `examples`). `PlanCodec.kt` reads an older build's stored plan once, for the migration.
   `ui/PlannerController.kt` runs it for the UI.
 - **Offered** on phones that can run Gemini Nano (`checkStatus` AVAILABLE, DOWNLOADABLE or DOWNLOADING), never in
-  screenshot mode (`PlanUiState.available`, like Ask Attnd and the onboarding plan card).
+  screenshot mode (`PlanUiState.available`, like Ask Attnd and the onboarding plan card) except the Ask Attnd shot,
+  which plans with the plain rules only (the emulator has no Gemini Nano).
 - **Preferences from the model**: `OnDeviceAssistant.extractPreferences` sends `PlanRequest.prompt` (temperature 0,
   ≤ 320 tokens) with a plain `generateContent` (the typed / structured-output API needs the alpha `genai-schema`
   artifact) and `PlanRequest.parse` validates the JSON reply; `PlanRequest.merge` with the plain rules.
@@ -90,6 +91,9 @@ the runtime is in `live/`.
 - **Start**: while an activity is started (`AndroidLogSink.isForeground`; `EventViewModel.foregroundSync` refreshes it
   on every resume) the Live Update posts at once, even for a day ahead; in the background it appears at `startAt`
   (`LiveFollow.decision` StartNow) and keeps updating while up (`LiveNotifications.isShowing`).
+- **Screenshot mode**: nothing is posted (`LiveUpdateController.suspended`) except in the Live Update store shot
+  (`ScreenshotScreen.LIVE`, `LiveUpdateController.screenshot`): it follows the joined event and the in-memory My
+  schedule whatever Follow says, without reminders, the urgent mode, the day's dismissal, wake-ups or anything stored.
 - **Driving** (`LiveUpdateController`, no server): recomputed whenever the bundle (join, refresh, `content_updated`
   push), My schedule / hearts or `PlanStore` change (AppGraph), on resume, alarms, actions, boot / app update / time
   zone change (`LiveUpdateReceiver`). Next wake (`LiveFollow.nextWake`: the day's start / end / summary end, every

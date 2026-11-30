@@ -126,9 +126,9 @@ fun AttndApp(viewModel: EventViewModel = viewModel(factory = EventViewModel.Fact
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val serverChoice by viewModel.serverChoice.collectAsStateWithLifecycle()
     AttndTheme(eventTheme = state.bundle?.event?.theme, accentColor = state.bundle?.display?.accentColor, screenshot = state.isScreenshot) {
-        // API-024 screens: the bundle's layouts (never in screenshot mode) and what their conditions read.
+        // API-024 screens: the bundle's layouts (not in the screenshots of the tab screens) and what their conditions read.
         val screenEnv = ScreenEnv(
-            layoutsEnabled = !state.isScreenshot,
+            layoutsEnabled = !state.legacyTabs,
             modelAvailable = state.assistant.availability == AssistantAvailability.AVAILABLE,
             hasSchedule = state.mySchedule?.isEmpty == false,
         )
@@ -367,7 +367,7 @@ private fun EventShell(state: AppUiState, bundle: EventBundle, viewModel: EventV
                     selected = tab == selected,
                     onClick = { viewModel.selectEventTab(tab) },
                     icon = { Icon(tab.navIcon, contentDescription = null) },
-                    label = { Text(TabLayout.title(tab, state.isScreenshot)) },
+                    label = { Text(TabLayout.title(tab, state.legacyTabs)) },
                     navigationSuiteType = navType,
                     badge = if (unread > 0) {
                         {

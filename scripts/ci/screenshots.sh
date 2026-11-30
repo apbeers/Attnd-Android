@@ -9,6 +9,9 @@
 #   am start ... --es attnd_screenshot <screen>
 # (the app joins DEMO through the normal lookup/join path and shows that screen), waits, and saves
 # build/screenshots/raw/<screen>.png. compose_screenshots.py turns those into listing images.
+# Special screens: `assistant` (Ask Attnd with two turns answered by the rules; checked by its title)
+# and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted the notification shade
+# is opened over the app and captured, then closed).
 #
 # Env (all optional):
 #   SYSTEM_IMAGE     default system-images;android-37.0;google_apis;x86_64 (targetSdk 37; stable
@@ -18,6 +21,7 @@
 #                    for when a newer avdmanager adds it.
 #   SCREENS          space-separated screens (default: the keys in store/en-US/captions.txt)
 #   SETTLE_SECONDS   wait after launch before capturing (default 25; the map needs tiles)
+#   LIVE_WAIT_SECONDS  how long `live` waits for the Live Update to be posted (default 30)
 #   OUT              output directory (default build/screenshots/raw)
 set -euo pipefail
 
@@ -27,6 +31,8 @@ LOG_DIR=$(dirname "$OUT")
 SYSTEM_IMAGE=${SYSTEM_IMAGE:-"system-images;android-37.0;google_apis;x86_64"}
 DEVICE_PROFILES=${DEVICE_PROFILES:-"pixel_10_pro_xl pixel_9_pro_xl pixel_8_pro pixel_7_pro"}
 SETTLE_SECONDS=${SETTLE_SECONDS:-25}
+LIVE_WAIT_SECONDS=${LIVE_WAIT_SECONDS:-30}
+LIVE_NOTIFICATION_ID=7001  # LiveNotifications.LIVE_NOTIFICATION_ID
 CAPTIONS=${CAPTIONS:-store/en-US/captions.txt}
 AVD_NAME=attnd_store
 PACKAGE=${SCREENSHOT_PACKAGE:-com.arcu.attnd.debug}  # com.arcu.attnd for -PstoreScreenshots builds
@@ -181,10 +187,18 @@ ui_dump() {
   "$ADB" shell uiautomator dump /sdcard/attnd_ui.xml > /dev/null 2>&1 && "$ADB" shell cat /sdcard/attnd_ui.xml 2> /dev/null || true
 }
 
+# Whether the app's Live Update (an ongoing notification, id LIVE_NOTIFICATION_ID) is posted.
+live_posted() {
+  "$ADB" shell dumpsys notification --noredact 2> /dev/null | grep -qF "|$PACKAGE|$LIVE_NOTIFICATION_ID|"
+}
+
 capture() {
   local screen=$1
+  sh_adb cmd statusbar collapse  # a shade left open by a failed `live` attempt
   sh_adb am force-stop "$PACKAGE"
-  sh_adb pm clear "$PACKAGE"  # fresh start: no saved event, no dismissed banners
+  sh_adb pm clear "$PACKAGE"  # fresh start: no saved event, no dismissed banners (and no permissions)
+  # The Live Update needs the notification permission (screenshot mode never asks for it).
+  if [ "$screen" = live ]; then sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS; fi
   sh_adb am start -W -n "$PACKAGE/$ACTIVITY" --es attnd_screenshot "$screen"
   sleep "$SETTLE_SECONDS"
   demo clock -e hhmm 0941  # re-assert in case SystemUI restarted
@@ -200,9 +214,33 @@ capture() {
     sh_adb input keyevent KEYCODE_BACK
     sleep 1
   fi
-  if [ "$screen" != launch ] && grep -q 'Welcome to Attnd' <<< "$(ui_dump)"; then
+  local ui
+  ui=$(ui_dump)
+  if [ "$screen" != launch ] && grep -q 'Welcome to Attnd' <<< "$ui"; then
     echo "  $screen: still on the launch screen; joining the event failed (API key, server or DEMO event?)" >&2
     return 1
+  fi
+  if [ "$screen" = assistant ] && ! grep -q 'Ask Attnd' <<< "$ui"; then
+    echo "  assistant: Ask Attnd is not on screen" >&2
+    return 1
+  fi
+  if [ "$screen" = live ]; then
+    local waited=0
+    until live_posted; do
+      if [ "$waited" -ge "$LIVE_WAIT_SECONDS" ]; then
+        echo "  live: no Live Update posted after ${LIVE_WAIT_SECONDS}s (see logcat: live.start / live.start.failed)" >&2
+        return 1
+      fi
+      sleep 2
+      waited=$((waited + 2))
+    done
+    sh_adb cmd statusbar expand-notifications
+    sleep 4  # the shade's animation (animations are off) and the notification's progress drawing
+    demo clock -e hhmm 0941
+    "$ADB" exec-out screencap -p > "$OUT/$screen.png"
+    sh_adb cmd statusbar collapse
+    echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes, notification shade)"
+    return 0
   fi
   "$ADB" exec-out screencap -p > "$OUT/$screen.png"
   echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes)"

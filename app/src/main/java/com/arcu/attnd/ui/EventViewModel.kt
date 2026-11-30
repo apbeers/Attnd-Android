@@ -90,6 +90,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -226,6 +228,11 @@ data class AppUiState(
     val inAppBanner: InAppBanner? = null,
     /** Store-screenshot mode: no location tracking, map glance features, badge or banner. */
     val isScreenshot: Boolean = false,
+    /**
+     * Store screenshots of the tab screens (not Home, Ask Attnd or the Live Update): the tabs without Home, titled
+     * as before ("Locations"), and the built-in screens instead of the event's layouts.
+     */
+    val legacyTabs: Boolean = false,
     /** API-026: this phone is the event's preview phone (the green "Instant updates on" capsule). */
     val instantUpdates: Boolean = false,
     val planner: PlanUiState = PlanUiState(),
@@ -235,7 +242,10 @@ data class AppUiState(
     val followLive: Boolean = false,
     /** Debug logging and the log viewer (About & support; logging spec §2–3). */
     val diagnostics: DiagnosticsState = DiagnosticsState(dev = false),
-    /** The joined event's My schedule (Home's "Up next in my schedule"); null outside an event and in screenshot mode. */
+    /**
+     * The joined event's My schedule (Home's "Up next in my schedule"); null outside an event and in the screenshots
+     * of the tab screens (Home, Ask Attnd and the Live Update shots show one seeded in memory).
+     */
     val mySchedule: MySchedule? = null,
     /** Urgent announcements dismissed on Home or from the urgent banner (per event; they stay in Updates). */
     val dismissedUrgentIds: Set<Int> = emptySet(),
@@ -309,6 +319,10 @@ class EventViewModel(
     @Volatile
     private var screenshotMode = false
 
+    /** The store screenshot being taken (screenshot mode only). */
+    @Volatile
+    private var screenshotRequest: ScreenshotRequest? = null
+
     private val previewPoller = PreviewPoller(repository)
 
     private val local = MutableStateFlow(
@@ -347,6 +361,10 @@ class EventViewModel(
             val state = inputs.local
             val navState = inputs.nav
             val screenshot = state.screenshot
+            // Screenshots of the tab screens keep today's tabs and built-in screens; Home, Ask Attnd and the Live
+            // Update show the app as it is now, with a My schedule seeded in memory (ScreenshotRequest.current).
+            val legacy = screenshot != null && !screenshot.current
+            val showsMine = screenshot == null || screenshot.current
             // Screenshot mode: the screen's layout tweaks, and nothing on top (no update banner or
             // screen, status pill, offline notice or refresh spinner).
             val bundle = if (screenshot != null && savedBundle != null) screenshot.present(savedBundle) else savedBundle
@@ -360,11 +378,12 @@ class EventViewModel(
             val notifications = bundle?.notifications.orEmpty()
             val hearts = eventId?.let(heartStore::hearts) ?: Hearts.NONE
             // My schedule's day view (one list: derived, never stored).
-            val plan = if (eventId != null && screenshot == null) schedule.dayPlan(eventId, bundle) else null
+            val plan = if (eventId != null && showsMine) schedule.dayPlan(eventId, bundle) else null
             // The planner and Ask Attnd exist on phones that can run Gemini Nano (owner, phase 6b; iOS: only with
             // the model): AVAILABLE, or still to download (the router and plain rules answer meanwhile).
-            val plannerAvailable = screenshot == null && inputs.model.availability in PLAN_BUTTON_STATES
-            val tabs = display?.tabLayout(screenshotMode = screenshot != null) ?: TabLayout.resolve(null, null, hasFlyer = false)
+            // The Ask Attnd screenshot plans with the plain rules (the emulator has no Gemini Nano).
+            val plannerAvailable = if (screenshot != null) screenshot.showsAssistant else inputs.model.availability in PLAN_BUTTON_STATES
+            val tabs = display?.tabLayout(screenshotMode = legacy) ?: TabLayout.resolve(null, null, hasFlyer = false)
             val selectedEventTab = tabs.selected(navState.selectedTab)
             val instantUpdates = PreviewPoll.showsCapsule(previewEventId, eventId, screenshot != null)
             val badges = if (screenshot != null || bundle == null) emptyList() else StatusBadges.all(
@@ -396,12 +415,13 @@ class EventViewModel(
                 focusNotificationId = navState.focusNotificationId,
                 searchOpen = (navState.searchOpen || navState.searchRequest != null) && bundle != null,
                 searchRequest = navState.searchRequest.takeIf { bundle != null },
-                planOpen = navState.planOpen && bundle != null && screenshot == null,
+                planOpen = navState.planOpen && bundle != null && (screenshot == null || screenshot.showsAssistant),
                 planRequest = navState.planRequest.takeIf { bundle != null },
-                planButton = screenshot == null && model.availability in PLAN_BUTTON_STATES,
+                // The Home, Ask Attnd and Live Update screenshots show the Ask Attnd button, as on a phone with Gemini Nano.
+                planButton = if (screenshot != null) screenshot.current else model.availability in PLAN_BUTTON_STATES,
                 messageChip = state.messageChip.takeIf { screenshot == null && state.message != null },
                 remindersOn = eventId != null && planStore.reminders(eventId, hearts),
-                // Store screenshots never show the on-device assistant.
+                // Store screenshots never show the on-device model's state (no download card).
                 assistant = model,
                 recenterRequest = navState.recenterRequest,
                 message = state.message.takeIf { screenshot == null },
@@ -434,6 +454,7 @@ class EventViewModel(
                 allStatusBadges = badges,
                 inAppBanner = state.inAppBanner.takeIf { screenshot == null && bundle != null },
                 isScreenshot = screenshot != null,
+                legacyTabs = legacy,
                 instantUpdates = instantUpdates,
                 planner = PlanUiState(
                     available = plannerAvailable,
@@ -446,7 +467,7 @@ class EventViewModel(
                 showOnboarding = state.showOnboarding && screenshot == null && bundle != null,
                 followLive = eventId != null && planStore.follows(eventId, hearts),
                 diagnostics = versions.third,
-                mySchedule = if (screenshot == null && eventId != null) schedule.schedule(eventId) else null,
+                mySchedule = if (showsMine && eventId != null) schedule.schedule(eventId) else null,
                 dismissedUrgentIds = eventId?.let { planStore.dismissedUrgent(it) }.orEmpty(),
                 undoToast = state.undoToast.takeIf { screenshot == null },
             )
@@ -710,12 +731,19 @@ class EventViewModel(
      * through the normal lookup/join path, then shows [ScreenshotRequest.screen]. The loading screen
      * stays up until then, so the launch screen never flashes; a failed join shows the launch screen
      * with the error. [ScreenshotScreen.LAUNCH] leaves any joined event instead.
+     * My schedule, the Ask Attnd chat and its conversation live in memory from here on (never stored); the
+     * Home, Ask Attnd and Live Update shots get a seeded My schedule ([ScreenshotRequest.seed]), the Ask Attnd
+     * shot its two turns ([showScreenshotChat]) and the Live Update shot its notification.
      */
     fun startScreenshot(request: ScreenshotRequest) {
         screenshotMode = true
-        liveUpdates.suspended = true
+        screenshotRequest = request
+        schedule.useMemoryStorage()
+        planStore.useMemory()
+        liveUpdates.screenshot = request.postsLiveUpdate
+        liveUpdates.suspended = !request.postsLiveUpdate
         liveUpdates.requestRefresh()
-        nav.update { it.copy(showOptions = false, focusLocationId = null) }
+        nav.update { it.copy(showOptions = false, focusLocationId = null, planOpen = false) }
         local.update {
             it.copy(
                 screenshot = request,
@@ -732,13 +760,30 @@ class EventViewModel(
                     nav.update { it.copy(selectedTab = null) }
                 } else {
                     join(silent = false, via = "search") { repository.lookup(request.eventCode) }
-                    val location = repository.bundle.value?.let { request.focusLocation(it.locations) }
-                    nav.update { it.copy(selectedTab = request.tab?.let(EventTab::of), focusLocationId = location?.id) }
+                    val bundle = repository.bundle.value
+                    if (bundle != null) schedule.seed(bundle.event.id, request.seed(bundle, Instant.now()))
+                    val location = bundle?.let { request.focusLocation(it.locations) }
+                    nav.update { it.copy(selectedTab = request.eventTab, focusLocationId = location?.id) }
+                    if (bundle != null && request.showsAssistant) showScreenshotChat(bundle.event.id)
+                    if (request.postsLiveUpdate) liveUpdates.requestRefresh()
                 }
             } finally {
                 local.update { it.copy(screenshotPending = false) }
             }
         }
+    }
+
+    /**
+     * The Ask Attnd screenshot: the chat with [ScreenshotRequest.ASK_NOW] (the rules' "what's on" answer) and
+     * [ScreenshotRequest.ASK_PLAN] (planned by the plain rules, previewed as a proposal card; nothing applied).
+     */
+    private suspend fun showScreenshotChat(eventId: Int) {
+        // The chat loads per event when the bundle arrives; asking before that would be cleared by the load.
+        withTimeoutOrNull(SCREENSHOT_CHAT_WAIT_MS) { assistantController.state.first { it.eventId == eventId } }
+        assistantController.clearConversation()
+        nav.showPlan()
+        assistantController.submit(ScreenshotRequest.ASK_NOW)
+        assistantController.planRequest(ScreenshotRequest.ASK_PLAN, source = "example")
     }
 
     // ── Nearby events ───────────────────────────────────────────────────────
@@ -1052,7 +1097,7 @@ class EventViewModel(
         override suspend fun makePlan(request: String, source: String): Plan? = planner.buildPlan(request, source)
         override fun planError(): String? = planner.state.value.error
         override fun open(screen: String, ref: EntityRef?) = openScreen(screen, ref)
-        override fun canPlan(): Boolean = !screenshotMode
+        override fun canPlan(): Boolean = !screenshotMode || screenshotRequest?.showsAssistant == true
         // A plan edit previews in place on My plan (typed on another tab, a hint, a like clash).
         override fun onProposal() = nav.showProposal()
         override fun setSetting(name: ActionName, on: Boolean): Boolean {
@@ -1329,6 +1374,7 @@ class EventViewModel(
 
     companion object {
         private const val RESUME_DEBOUNCE_MS = 30 * 1000L
+        private const val SCREENSHOT_CHAT_WAIT_MS = 5_000L
 
         /** Model states that show the My plan button (plan §4.3: never when the phone can't run Gemini Nano). */
         private val PLAN_BUTTON_STATES = setOf(AssistantAvailability.AVAILABLE, AssistantAvailability.DOWNLOADABLE, AssistantAvailability.DOWNLOADING)

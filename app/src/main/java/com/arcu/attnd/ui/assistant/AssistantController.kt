@@ -99,7 +99,7 @@ interface AssistantHost {
     /** `open(screen, id?)`: navigates to a manual screen (closing the assistant). */
     fun open(screen: String, ref: EntityRef?)
 
-    /** Plans can be made (every phone, with or without on-device AI; never in screenshot mode). */
+    /** Plans can be made (every phone, with or without on-device AI; in screenshot mode only for the Ask Attnd shot). */
     fun canPlan(): Boolean
 
     /** A proposal is now previewed: show the My plan tab. */

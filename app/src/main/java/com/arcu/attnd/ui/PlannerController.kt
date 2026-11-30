@@ -32,7 +32,7 @@ data class PlannerProgress(val isPlanning: Boolean = false, val error: String? =
  * model's preferences when [modelAvailable], merged with the plain rules) and plans with My schedule's
  * items as the must-includes ([Planner.Companion.propose]); nothing is applied here: the assistant previews
  * the result as a proposal and Apply turns it into My schedule edits ([ScheduleController.applyPlan]).
- * [available] is false in screenshot mode.
+ * [available] is false in screenshot mode, except the Ask Attnd shot (the plain rules plan).
  */
 class PlannerController(
     private val bundle: () -> EventBundle?,
