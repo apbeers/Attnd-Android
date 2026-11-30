@@ -102,7 +102,7 @@ object PlanRequest {
         val obj = try {
             json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject
         } catch (_: Exception) {
-            null
+            null // Not logged: an invalid model reply means the plain rules alone (planner.extract ok=false is logged).
         } ?: return null
 
         val tagSet = tagVocabulary(bundle).toSet()

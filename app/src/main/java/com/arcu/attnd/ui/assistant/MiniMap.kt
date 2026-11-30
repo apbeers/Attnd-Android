@@ -128,7 +128,7 @@ fun MiniMap(
                         camera.move(CameraUpdateFactory.newLatLngBounds(bounds, padding))
                     }
                 } catch (_: IllegalStateException) {
-                    // No size yet: the default camera stays.
+                    // Not logged: no size yet, the default camera stays.
                 }
             },
         ) {

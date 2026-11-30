@@ -409,6 +409,27 @@ class LiveFollowTest {
         assertTrue(LiveFollow.reminders(1, schedule, emptySet(), locations, null, now, chicago, places = listOf(dinner.copy(reminder = 0))).isEmpty())
     }
 
+    @Test
+    fun dueReminders_lateOnlyWhenItWaited() {
+        // Midnight Choir (4) starts 4:30 PM, its reminder is at 4:15 PM.
+        fun due(at: String, shown: Set<Int> = emptySet(), pending: Set<Int> = emptySet()): Pair<List<Int>, List<Int>> {
+            val t = d(at)
+            val list = LiveFollow.reminders(1, schedule, setOf(4), locations, null, t.minus(LiveFollow.REMINDER_LATE), chicago, Locale.US)
+            val (due, later) = LiveFollow.dueReminders(list, t, shown, pending)
+            return due.map { it.itemId } to later.map { it.itemId }
+        }
+        // Waiting, then up to 5 min early (inexact alarms).
+        assertEquals(emptyList<Int>() to listOf(4), due("2026-11-14T16:05:00-06:00"))
+        assertEquals(listOf(4) to emptyList<Int>(), due("2026-11-14T16:11:00-06:00"))
+        // A late alarm still delivers a reminder that waited, until its entry starts…
+        assertEquals(listOf(4) to emptyList<Int>(), due("2026-11-14T16:25:00-06:00", pending = setOf(4)))
+        assertEquals(emptyList<Int>() to emptyList<Int>(), due("2026-11-14T16:31:00-06:00", pending = setOf(4)))
+        // …but one whose time had passed when it appeared (hearted at 4:25) is never shown (iOS: not scheduled).
+        assertEquals(emptyList<Int>() to emptyList<Int>(), due("2026-11-14T16:25:00-06:00"))
+        // Shown once.
+        assertEquals(emptyList<Int>() to emptyList<Int>(), due("2026-11-14T16:14:00-06:00", shown = setOf(4)))
+    }
+
     // ── Android's notification (PlannerFixture: hearted 101 The Prairie Lights + 114 Neon Armadillo) ──
 
     private val bundle = PlannerFixture.bundle
@@ -482,6 +503,9 @@ class LiveFollowTest {
         assertNull(state.skipItemId)
         assertTrue(urgent.isActive(Instant.parse("2026-11-15T11:59:00Z"), null))
         assertFalse(urgent.isActive(Instant.parse("2026-11-15T12:00:00Z"), null))
+        // Sent up to 5 min "in the future" (clock skew) still counts; 5 min ahead doesn't (iOS `UpdatesInbox.urgent`).
+        assertTrue(urgent.isActive(at("18:00").minusSeconds(299), null))
+        assertFalse(urgent.isActive(at("17:55"), null))
 
         // Following My schedule, late for Next: "Leave now".
         val planDay = LiveFollow.followDay(bundle.schedule, setOf(101, 114), emptyList(), null, at("18:40"), chicago)!!

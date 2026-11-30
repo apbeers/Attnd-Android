@@ -5,7 +5,6 @@ import androidx.core.content.edit
 import com.arcu.attnd.data.attest.AndroidAttestRequest
 import com.arcu.attnd.data.attest.AttestationApi
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +87,7 @@ object AttestationManager {
                 .onFailure {
                     lastFailureAt = System.currentTimeMillis()
                     AppLog.warning(
-                        LogCategory.AUTH, LogEvent.ATTEST_FAILED, "Attestation failed; static key fallback, retried in 10 min",
+                        LogEvent.AUTH_ATTEST_FAILED, "Attestation failed; static key fallback, retried in 10 min",
                         mapOf(
                             "kind" to "play_integrity", "error" to AppLog.errorKind(it), "domain" to it.javaClass.simpleName,
                             "retry_after_s" to FAILURE_BACKOFF_MS / 1000,
@@ -101,7 +100,7 @@ object AttestationManager {
 
     /** Clear the cached JWT (call after receiving a 401 to force re-attestation). */
     fun invalidateToken() {
-        AppLog.info(LogCategory.AUTH, LogEvent.TOKEN_EXPIRED, "Stored attestation token dropped", mapOf("reason" to "401"))
+        AppLog.info(LogEvent.AUTH_TOKEN_EXPIRED, "Stored attestation token dropped", mapOf("reason" to "401"))
         lastFailureAt = 0L
         appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit { remove(KEY_JWT) }
@@ -115,7 +114,7 @@ object AttestationManager {
         // 1. Fetch nonce
         val nonce = attestApi.nonce()
         val started = System.nanoTime()
-        AppLog.info(LogCategory.AUTH, LogEvent.ATTEST_STARTED, "Attestation started", mapOf("kind" to "play_integrity"))
+        AppLog.info(LogEvent.AUTH_ATTEST_STARTED, "Attestation started", mapOf("kind" to "play_integrity"))
 
         // 2. Request Play Integrity token
         val integrityMgr = IntegrityManager(context)
@@ -133,7 +132,7 @@ object AttestationManager {
             )
         )
         AppLog.info(
-            LogCategory.AUTH, LogEvent.ATTEST_FINISHED, "Attestation complete",
+            LogEvent.AUTH_ATTEST_FINISHED, "Attestation complete",
             mapOf("kind" to "play_integrity", "ms" to (System.nanoTime() - started) / 1_000_000, "ok" to true),
         )
 
@@ -168,7 +167,7 @@ object AttestationManager {
             val exp = json.getLong("exp")
             System.currentTimeMillis() / 1000 < exp - EXPIRY_BUFFER_SECONDS
         } catch (_: Exception) {
-            false
+            false // Not logged: an unreadable cached token counts as expired, so the app attests again (logged there).
         }
     }
 }

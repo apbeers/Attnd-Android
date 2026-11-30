@@ -1,5 +1,6 @@
 package com.arcu.attnd.unit
 
+import com.arcu.attnd.domain.EventTab
 import com.arcu.attnd.domain.InAppBanner
 import com.arcu.attnd.domain.PermissionRules
 import com.arcu.attnd.domain.PermissionStatus
@@ -67,5 +68,11 @@ class BannersTest {
         assertEquals(PermissionRules.OnJoin(notifications = true, location = false), PermissionRules.onJoin(true, false, notificationsOn = false, locationOn = false))
         assertEquals("already on: nothing to do", PermissionRules.OnJoin(false, false), PermissionRules.onJoin(true, true, notificationsOn = true, locationOn = true))
         assertEquals(PermissionRules.OnJoin(false, true), PermissionRules.onJoin(false, true, notificationsOn = false, locationOn = false))
+    }
+
+    @Test
+    fun pillsReserveSpaceExceptOverTheMap() {
+        // iOS: a top inset on Home and the list tabs (the list starts below them), floating over the map.
+        for (tab in EventTab.entries) assertEquals(tab.name, tab != EventTab.MAP, StatusBadges.reservesSpace(tab))
     }
 }

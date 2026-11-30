@@ -82,4 +82,15 @@ class MyScheduleTextTest {
         assertEquals("1 saved place", MyScheduleText.savedPlaces(1))
         assertEquals("3 saved places", MyScheduleText.savedPlaces(3))
     }
+
+    @Test
+    fun shareTitles() {
+        // iOS AssistantController.shareLink: "My schedule at <event>" for My schedule, "My schedule for <weekday>" for a plan.
+        assertEquals("My schedule at Fall Fest", MyScheduleText.shareTitle("Fall Fest"))
+        assertEquals("My schedule for Saturday", MyScheduleText.planShareTitle(AssistantFixture.plan))
+        assertEquals("My schedule", MyScheduleText.planShareTitle(AssistantFixture.plan.copy(days = emptyList())))
+        assertEquals("5 items, read-only. Friends can use it or merge it with theirs.", MyScheduleText.shareSubtitle(5))
+        assertEquals("1 item, read-only. Friends can use it or merge it with theirs.", MyScheduleText.shareSubtitle(1))
+        assertEquals("Share My Schedule", MyScheduleText.SHARE_SHEET_TITLE)
+    }
 }

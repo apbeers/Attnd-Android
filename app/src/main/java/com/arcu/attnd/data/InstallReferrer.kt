@@ -43,7 +43,7 @@ object InstallReferrer {
                 }
             })
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LIFECYCLE, "install_referrer", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.LIFECYCLE, "install_referrer", LogLevel.WARNING)
             if (cont.isActive) cont.resume(null)
         }
     }

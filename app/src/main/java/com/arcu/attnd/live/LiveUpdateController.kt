@@ -97,7 +97,7 @@ class LiveUpdateController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LIVE, "live.refresh", e)
+            AppLog.caught(e, LogCategory.LIVE, "live.refresh")
         }
     }
 
@@ -135,13 +135,14 @@ class LiveUpdateController(
             hearted = heartsNow.scheduleItems - skipped,
             locations = bundle.locations,
             user = user,
-            // Alarms are inexact: a reminder whose time passed a little ago is still shown before its start.
-            now = now.minus(REMINDER_LATE),
+            // Alarms are inexact: a waiting reminder whose time passed a little ago is still shown before its start.
+            now = now.minus(LiveFollow.REMINDER_LATE),
             zone = zone,
             leadMinutes = mine.entries.filter { it.kind == ScheduleEntryKind.ITEM }.associate { it.id to it.reminderMinutes },
             places = mine.entries.filter { it.kind == ScheduleEntryKind.PLACE && it.at != null },
-        ).filter { it.start.isAfter(now) && it.shownKey !in shown }
-        val (due, later) = reminders.partition { !it.fireAt.isAfter(now.plus(REMINDER_EARLY)) }
+        )
+        val (due, later) = LiveFollow.dueReminders(reminders, now, shown, plans.remindersPending(eventId))
+        plans.setRemindersPending(eventId, later.map { it.shownKey }.toSet())
         due.forEach { reminder ->
             val target = reminder.locationId?.let { OpenTarget.Location(it) } ?: OpenTarget.ScheduleItem(reminder.itemId)
             LiveNotifications.showReminder(appContext, eventId, reminder.shownKey, target, reminder.title, reminder.body)
@@ -153,7 +154,7 @@ class LiveUpdateController(
         val eventStart = bundle.event.startTime?.toInstant()
         val day = if (follows) LiveFollow.followDay(inputs, eventStart, now, zone) else null
         val summaryDay = if (follows) LiveFollow.endedToday(inputs, eventStart, now, zone, day) else null
-        val urgent = LiveFollow.urgent(bundle.notifications, setOfNotNull(plans.dismissedUrgent(eventId)), plans.urgent(eventId), now)
+        val urgent = LiveFollow.urgent(bundle.notifications, plans.dismissedUrgent(eventId), plans.urgent(eventId), now)
             ?.takeIf { follows }
         val showing = LiveNotifications.isShowing(appContext)
         val decision = LiveFollow.decision(day, now, zone)
@@ -179,12 +180,12 @@ class LiveUpdateController(
         val dismissedToday = plans.liveDismissedOn(eventId) == today.toString()
         if (state != null && !dismissedToday) post(bundle, state) else cancelLive(if (dismissedToday) "user" else "day_over")
 
-        val reminderWakes = later.map { it.fireAt.minus(REMINDER_EARLY) }
+        val reminderWakes = later.map { it.fireAt.minus(LiveFollow.REMINDER_EARLY) }
         // live.reminder.scheduled: only when the set of pending reminders changes (not every recompute).
         val pendingKeys = later.map { it.shownKey }.toSet()
         if (pendingKeys != lastPendingReminders) {
             lastPendingReminders = pendingKeys
-            AppLog.debug(LogCategory.LIVE, LogEvent.LIVE_REMINDER_SCHEDULED, "${later.size} reminders scheduled", mapOf("count" to later.size))
+            AppLog.debug(LogEvent.LIVE_REMINDER_SCHEDULED, "${later.size} reminders scheduled", mapOf("count" to later.size))
         }
         val wake = if (!follows) reminderWakes.minOrNull()
         else LiveFollow.nextWake(day ?: summaryDay, now, showing = state != null && !dismissedToday, urgent = urgent, extra = reminderWakes)
@@ -198,6 +199,7 @@ class LiveUpdateController(
         val posted = try {
             LiveNotifications.showLive(appContext, bundle, state).also { if (!it) failure = PerfMetric.LIVE_DENIED to null }
         } catch (e: RuntimeException) {
+            // Logged below (live.start.failed, once until it posts again).
             failure = PerfMetric.LIVE_ERROR to e
             false
         }
@@ -208,7 +210,7 @@ class LiveUpdateController(
                 failCounted = true
                 perf?.record(PerfMetric.LIVE_START_FAIL, reason)
                 AppLog.warning(
-                    LogCategory.LIVE, LogEvent.LIVE_START_FAILED, "Live Update can't start ($reason)",
+                    LogEvent.LIVE_START_FAILED, "Live Update can't start ($reason)",
                     mapOf("reason" to reason, "domain" to error?.javaClass?.simpleName),
                 )
             }
@@ -216,8 +218,8 @@ class LiveUpdateController(
         val fields = mapOf("mode" to state.mode, "source" to state.source, "items" to state.segments.count { it.isItem })
         when {
             !posted -> liveShown = false
-            !liveShown -> AppLog.notice(LogCategory.LIVE, LogEvent.LIVE_START, "Live Update started (${state.mode})", fields)
-            else -> AppLog.debug(LogCategory.LIVE, LogEvent.LIVE_UPDATE, "Live Update (${state.mode})", mapOf("mode" to state.mode))
+            !liveShown -> AppLog.notice(LogEvent.LIVE_START, "Live Update started (${state.mode})", fields)
+            else -> AppLog.debug(LogEvent.LIVE_UPDATE, "Live Update (${state.mode})", mapOf("mode" to state.mode))
         }
         if (posted) {
             liveShown = true
@@ -232,7 +234,7 @@ class LiveUpdateController(
         val item = bundle.scheduleItem(late.itemId) ?: return
         val left = item.startTime?.let { Duration.between(Instant.now(), it.toInstant()).toMinutes() }
         AppLog.notice(
-            LogCategory.LIVE, LogEvent.LIVE_RUNNING_LATE, "Running late: ${late.state}",
+            LogEvent.LIVE_RUNNING_LATE, "Running late: ${late.state}",
             mapOf("item_id" to late.itemId, "minutes_left" to left, "walk_min" to late.walkMinutes, "action" to "shown"),
         )
     }
@@ -252,7 +254,7 @@ class LiveUpdateController(
     }
 
     private fun cancelLive(reason: String) {
-        if (liveShown) AppLog.info(LogCategory.LIVE, LogEvent.LIVE_END, "Live Update ended ($reason)", mapOf("reason" to reason))
+        if (liveShown) AppLog.info(LogEvent.LIVE_END, "Live Update ended ($reason)", mapOf("reason" to reason))
         liveShown = false
         LiveNotifications.cancelLive(appContext)
     }
@@ -265,14 +267,14 @@ class LiveUpdateController(
     // ── Actions (notification buttons, pushes) ─────────────────────────────
 
     suspend fun skip(eventId: Int, itemId: Int) {
-        AppLog.info(LogCategory.LIVE, LogEvent.LIVE_ACTION, "Live Update action: skip", mapOf("action" to "skip"))
+        AppLog.info(LogEvent.LIVE_ACTION, "Live Update action: skip", mapOf("action" to "skip"))
         val bundle = repository.restore()?.takeIf { it.event.id == eventId } ?: return
         plans.skip(eventId, Instant.now().atZone(bundle.event.zone).toLocalDate(), itemId)
         refresh()
     }
 
     suspend fun dismissUrgent(eventId: Int, notificationId: Int) {
-        AppLog.info(LogCategory.LIVE, LogEvent.LIVE_ACTION, "Live Update action: dismiss urgent", mapOf("action" to "dismiss_urgent"))
+        AppLog.info(LogEvent.LIVE_ACTION, "Live Update action: dismiss urgent", mapOf("action" to "dismiss_urgent"))
         plans.dismissUrgent(eventId, notificationId)
         refresh()
     }
@@ -309,7 +311,7 @@ class LiveUpdateController(
         val start = maxOf(System.currentTimeMillis(), at.toEpochMilli() - WINDOW_MS / 2)
         alarms.setWindow(AlarmManager.RTC_WAKEUP, start, WINDOW_MS, intent)
         AppLog.debug(
-            LogCategory.LIVE, LogEvent.LIVE_WAKE_SCHEDULED, "Next Live Update wake-up in ${(start - System.currentTimeMillis()) / 60_000} min",
+            LogEvent.LIVE_WAKE_SCHEDULED, "Next Live Update wake-up in ${(start - System.currentTimeMillis()) / 60_000} min",
             mapOf("at" to LogJson.timestamp(Instant.ofEpochMilli(start)), "reason" to "next_change", "window_s" to WINDOW_MS / 1000),
         )
     }
@@ -325,7 +327,7 @@ class LiveUpdateController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.LOCATION, "live.last_location", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.LOCATION, "live.last_location", LogLevel.WARNING)
             null
         }
     }
@@ -334,11 +336,5 @@ class LiveUpdateController(
         const val WINDOW_MS = 10 * 60 * 1000L
         const val LOCATION_TIMEOUT_MS = 3_000L
         val MAX_LOCATION_AGE: Duration = Duration.ofMinutes(30)
-
-        /** A reminder is shown when its time is at most this far ahead (alarms are inexact). */
-        val REMINDER_EARLY: Duration = Duration.ofMinutes(5)
-
-        /** …or passed at most this long ago (a late alarm), while its entry hasn't started. */
-        val REMINDER_LATE: Duration = Duration.ofMinutes(15)
     }
 }

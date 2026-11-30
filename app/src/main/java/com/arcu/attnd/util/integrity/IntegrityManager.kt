@@ -27,7 +27,7 @@ class IntegrityManager(context: Context) {
             val response: IntegrityTokenResponse = integrityManager.requestIntegrityToken(request).await()
             Result.success(response.token())
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.AUTH, "play_integrity", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.AUTH, "play_integrity", LogLevel.WARNING)
             Result.failure(e)
         }
     }

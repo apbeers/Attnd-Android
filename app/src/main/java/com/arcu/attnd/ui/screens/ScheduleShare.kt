@@ -33,13 +33,15 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.ui.assistant.QrImage
 import com.arcu.attnd.ui.components.LocalEventActions
 import kotlinx.coroutines.launch
 
 /**
  * The Schedule tab's "My Schedule" header with its Share button (iOS: the My Schedule section's Share): a sheet with a
- * QR code of the `/p/` link of My schedule's items (API-015, `PlanShare.scheduleLink`) and Share / Copy link.
+ * QR code of the `/p/` link of My schedule's items (API-015, `PlanShare.scheduleLink`), the title "My schedule at
+ * <event>" with "N items, read-only…" (iOS `ShareCard`), and Share / Copy link.
  * The button shows only when there is an item to share.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,10 +74,13 @@ fun MyScheduleHeader(title: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Share my schedule", style = MaterialTheme.typography.titleMedium)
+            Text(MyScheduleText.SHARE_SHEET_TITLE, style = MaterialTheme.typography.titleMedium)
             QrImage(shown, size = 220.dp)
+            actions.bundle?.let { bundle ->
+                Text(MyScheduleText.shareTitle(bundle.event.name), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
             Text(
-                "Scan to open it in Attnd. Only the items are shared, nothing about you.",
+                MyScheduleText.shareSubtitle(actions.schedule?.itemIds?.size ?: 0),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

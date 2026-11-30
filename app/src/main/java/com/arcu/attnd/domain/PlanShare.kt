@@ -16,7 +16,7 @@ data class SharedPayload(val version: Int, val ids: List<Int>, val day: LocalDat
 
 /**
  * Shared plan / item links (assistant spec §7, attnd-web API-015, `API_V2.md` "shared plan links"):
- * `https://attnd.app/p/<EVENT_CODE>/<payload>`, payload = base64url without padding of compact JSON
+ * `https://attnd.app/p/<EVENT_CODE>/<payload>` (`dev.attnd.app` for the dev server), payload = base64url without padding of compact JSON
  * with keys in the order v, ids, d: `{"v":1,"ids":[101,114],"d":"2026-11-14"}` →
  * `eyJ2IjoxLCJpZHMiOlsxMDEsMTE0XSwiZCI6IjIwMjYtMTEtMTQifQ`; at most 1,500 characters (ids are dropped
  * from the end until it fits). No personal data. Decoding is lenient like the server's: padding and
@@ -26,7 +26,16 @@ data class SharedPayload(val version: Int, val ids: List<Int>, val day: LocalDat
 object PlanShare {
 
     const val MAX_PAYLOAD = 1500
-    const val BASE = "https://attnd.app/p/"
+
+    /** Production links; the dev server's are `https://dev.attnd.app/p/…` (callers pass `host`, as iOS). */
+    const val PRODUCTION_HOST = "attnd.app"
+    const val DEV_HOST = "dev.attnd.app"
+
+    /** Hosts whose `/p/` links the app reads (`www.` dropped first): dev events link to the dev server (as iOS). */
+    val LINK_HOSTS = setOf(PRODUCTION_HOST, DEV_HOST)
+
+    /** The host links are built for: the dev server's while the app talks to it, else production (iOS `ServerSwitch.linkHost`). */
+    fun linkHost(serverHost: String): String = if (serverHost == DEV_HOST) DEV_HOST else PRODUCTION_HOST
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -43,24 +52,25 @@ object PlanShare {
         }
     }
 
-    fun link(eventCode: String, ids: List<Int>, day: LocalDate? = null): String = BASE + eventCode.trim() + "/" + payload(ids, day)
+    fun link(eventCode: String, ids: List<Int>, day: LocalDate? = null, host: String = PRODUCTION_HOST): String =
+        "https://$host/p/" + eventCode.trim() + "/" + payload(ids, day)
 
     /** `share_plan`: the plan's items in plan order; `d` = its day when it has exactly one day with items. */
-    fun planLink(plan: Plan, bundle: EventBundle): String {
+    fun planLink(plan: Plan, bundle: EventBundle, host: String = PRODUCTION_HOST): String {
         val days = plan.days.filter { it.items.isNotEmpty() }
-        return link(bundle.event.eventCode, plan.itemIds, days.singleOrNull()?.date)
+        return link(bundle.event.eventCode, plan.itemIds, days.singleOrNull()?.date, host)
     }
 
-    fun itemLink(itemId: Int, bundle: EventBundle): String = link(bundle.event.eventCode, listOf(itemId))
+    fun itemLink(itemId: Int, bundle: EventBundle, host: String = PRODUCTION_HOST): String = link(bundle.event.eventCode, listOf(itemId), host = host)
 
     /**
      * My Schedule's Share (iOS `shareLink("schedule")`): every schedule item in My schedule in time order (start, then
      * id), no day; places aren't in the payload (API-015 shares items). Null when there is no item to share.
      */
-    fun scheduleLink(schedule: MySchedule, bundle: EventBundle): String? {
+    fun scheduleLink(schedule: MySchedule, bundle: EventBundle, host: String = PRODUCTION_HOST): String? {
         val ids = schedule.itemIds
         val items = bundle.schedule.filter { it.id in ids }.sortedWith(compareBy({ it.startTime?.toInstant() ?: java.time.Instant.MAX }, { it.id })).map { it.id }
-        return if (items.isEmpty()) null else link(bundle.event.eventCode, items)
+        return if (items.isEmpty()) null else link(bundle.event.eventCode, items, host = host)
     }
 
     fun decode(payload: String?): SharedPayload? {
@@ -69,12 +79,12 @@ object PlanShare {
         val bytes = try {
             Base64.getUrlDecoder().decode(text.replace('+', '-').replace('/', '_'))
         } catch (_: IllegalArgumentException) {
-            return null
+            return null // Not logged: a damaged share link just joins the event (share.opened is logged).
         }
         val obj = try {
             json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject
         } catch (_: Exception) {
-            null
+            null // Not logged: a damaged share link just joins the event (share.opened is logged).
         } ?: return null
         val version = (obj["v"] as? JsonPrimitive)?.intOrNull ?: return null
         if (version < 1) return null

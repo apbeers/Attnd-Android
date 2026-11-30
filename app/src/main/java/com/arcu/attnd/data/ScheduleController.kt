@@ -19,7 +19,7 @@ import java.time.Instant
 
 /**
  * My schedule (iOS `AppState` § "My schedule"), on the application scope so screens, the assistant and
- * the Live Update share one place. One list (owner, Nov 22, 2026; Attnd-Web `docs/specs/one_list_spec.md`):
+ * the Live Update share one place. One list (owner, Nov 22, 2026; Attnd-Web `docs/shared/my-schedule.md`):
  * My schedule is the only stored list.
  * - add / remove / time / reminder, counted with the API-009 metric only when membership really changes
  *   (never a time or reminder change, the migration, a restore or a rejoin);

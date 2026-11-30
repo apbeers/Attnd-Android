@@ -25,6 +25,7 @@ import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.ImageCachePlan
 import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
+import com.arcu.attnd.domain.LogLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -101,7 +102,8 @@ object ImageLoader {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
         val connection = try {
             URI(url).toURL().openConnection() as HttpURLConnection
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.caught(e, LogCategory.NET, "image_url", LogLevel.WARNING)
             return@withContext null
         }
         try {
@@ -114,7 +116,7 @@ object ImageLoader {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            AppLog.warning(LogCategory.NET, LogEvent.IMAGE_FAILED, "Image load failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
+            AppLog.warning(LogEvent.NET_IMAGE_FAILED, "Image load failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
             null
         } finally {
             connection.disconnect()

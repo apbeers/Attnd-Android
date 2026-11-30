@@ -86,6 +86,29 @@ object LiveAssist {
     const val GAP_MAX_WALK = 10
     const val MAX_SWAPS = 3
 
+    /**
+     * The Ask Attnd button's peek (iOS `PlanDock.summaryLine` / `planButtonPeek`): null without a plan; "Now: X · Place"
+     * while a planned item that isn't checked off runs; "Next: X · 7:00 PM · Place" (another day: "Sun 7:00 PM");
+     * else "Your plan is done · " + [Planner.summary].
+     */
+    fun peek(plan: Plan?, bundle: EventBundle, now: Instant, locale: Locale = Locale.getDefault()): String? {
+        if (plan == null || plan.items.isEmpty()) return null
+        val zone = bundle.event.zone
+        fun place(item: ScheduleItem): String =
+            (bundle.location(item.locationId)?.name ?: item.locationName)?.let { " · $it" } ?: ""
+        plan.items.firstOrNull { !it.start.isAfter(now) && it.end.isAfter(now) && it.itemId !in plan.checkedOff }
+            ?.let { bundle.scheduleItem(it.itemId) }
+            ?.let { return "Now: ${it.name}${place(it)}" }
+        val next = nextPlanned(plan, bundle, now)
+        val start = next?.startTime?.toInstant()
+        if (next != null && start != null) {
+            val sameDay = start.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()
+            val format = java.time.format.DateTimeFormatter.ofPattern(if (sameDay) "h:mm a" else "EEE h:mm a", locale)
+            return "Next: ${next.name} · ${start.atZone(zone).format(format)}${place(next)}"
+        }
+        return "Your plan is done · " + Planner.summary(plan, zone, locale)
+    }
+
     fun nextPlanned(plan: Plan, bundle: EventBundle, now: Instant, skipped: Set<Int> = emptySet()): ScheduleItem? =
         plan.items.filter { it.start.isAfter(now) && it.itemId !in plan.checkedOff && it.itemId !in skipped }
             .firstNotNullOfOrNull { bundle.scheduleItem(it.itemId) }

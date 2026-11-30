@@ -24,11 +24,11 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -48,11 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
+import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.Redact
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -96,7 +95,7 @@ fun rememberSearchReporter(
                     val started = System.nanoTime()
                     val results = currentCount?.invoke(trimmed)
                     AppLog.debug(
-                        LogCategory.SEARCH, LogEvent.SEARCH_QUERY, "Search ($source)",
+                        LogEvent.SEARCH_QUERY, "Search ($source)",
                         mapOf("source" to source, "results" to results, "ms" to results?.let { (System.nanoTime() - started) / 1_000_000 }) +
                             Redact.textFields("query", trimmed, AppLog.allowText),
                     )

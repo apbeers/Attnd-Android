@@ -14,7 +14,8 @@
 .cxx
 local.properties
 .env
-.claude/
+.claude/*
+!.claude/rules/
 signing.properties
 *.jks
 *.keystore
@@ -31,3 +32,4 @@ app/src/*/google-services.json
 # Python bytecode (scripts/ci)
 __pycache__/
 *.pyc
+.kotlin/

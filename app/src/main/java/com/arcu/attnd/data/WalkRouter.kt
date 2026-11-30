@@ -55,18 +55,18 @@ class WalkRouter(
             throw e
         } catch (e: Exception) {
             AppLog.debug(
-                LogCategory.NET, LogEvent.ROUTE_FETCHED, "Walking route failed (${AppLog.errorKind(e)}): estimate",
+                LogEvent.NET_ROUTE_FETCHED, "Walking route failed (${AppLog.errorKind(e)}): estimate",
                 mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "ok" to false, "fallback" to true, "m" to straight.toInt()),
             )
             return Walking.estimate(origin, destination)
         }
-        val accepted = fetched?.takeIf { Walking.accept(it.distanceMeters, straight) }
+        val accepted = fetched?.takeIf { Walking.accept(it, straight) }
         AppLog.debug(
-            LogCategory.NET, LogEvent.ROUTE_FETCHED, if (accepted != null) "Walking route" else "No usable walking route: estimate",
+            LogEvent.NET_ROUTE_FETCHED, if (accepted != null) "Walking route" else "No usable walking route: estimate",
             mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "ok" to (fetched != null), "fallback" to (accepted == null), "m" to (accepted?.distanceMeters ?: straight).toInt()),
         )
         // A definite answer (a route, or none / an implausible one): cached.
-        val route = fetched?.takeIf { Walking.accept(it.distanceMeters, straight) } ?: Walking.estimate(origin, destination)
+        val route = accepted ?: Walking.estimate(origin, destination)
         synchronized(cache) { cache[locationId] = Cached(origin, destination, route) }
         return route
     }
@@ -93,13 +93,13 @@ class WalkRouter(
             throw e
         } catch (e: Exception) {
             AppLog.debug(
-                LogCategory.NET, LogEvent.ROUTE_FETCHED, "Day route failed (${AppLog.errorKind(e)}): estimates",
+                LogEvent.NET_ROUTE_FETCHED, "Day route failed (${AppLog.errorKind(e)}): estimates",
                 mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "ok" to false, "fallback" to true, "legs" to legs),
             )
             return List(legs) { null }
         }
         AppLog.debug(
-            LogCategory.NET, LogEvent.ROUTE_FETCHED, "Day route",
+            LogEvent.NET_ROUTE_FETCHED, "Day route",
             mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "ok" to true, "fallback" to result.any { it == null }, "legs" to legs),
         )
         synchronized(dayCache) { dayCache[key] = result }
@@ -253,7 +253,7 @@ object AppSignature {
                 .joinToString("") { "%02X".format(it) }
                 .also { cached = it }
         } catch (e: Exception) {
-            AppLog.caught(LogCategory.NET, "app_signature", e, LogLevel.WARNING)
+            AppLog.caught(e, LogCategory.NET, "app_signature", LogLevel.WARNING)
             null
         }
     }

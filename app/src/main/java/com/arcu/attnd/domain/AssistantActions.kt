@@ -163,9 +163,6 @@ enum class ActionName(
          * iOS (no Add to Calendar since Nov 19, 2026).
          */
         val NEVER_AVAILABLE = setOf("leave_event", "debug_mode", "copy_support_info", "add_to_calendar")
-
-        /** The App Clip's rule-based assistant may only like / unlike among the writes. */
-        val APP_CLIP_WRITES = setOf(LIKE, UNLIKE, SCHEDULE_ADD, SCHEDULE_REMOVE)
     }
 }
 
@@ -244,7 +241,6 @@ data class ActionContext(
     val now: Instant,
     val hasLocation: Boolean = false,
     val hasPlan: Boolean = false,
-    val isAppClip: Boolean = false,
 )
 
 /** Result of a validation: the action (params checked) or why it was refused. */
@@ -360,8 +356,7 @@ sealed interface Dispatch {
 /**
  * Validates, confirms and runs actions (pure apart from [executor]). Order: registry check
  * ([ActionRegistry.check]); assistant sources may not use [ActionName.NEVER_AVAILABLE] (already
- * refused by the check); [ActionName.needsLocation] without a location → rejected; in the App Clip
- * only like/unlike may write; plan edits / undo / versions / check-offs need a plan; a
+ * refused by the check); [ActionName.needsLocation] without a location → rejected; plan edits / undo / versions / check-offs need a plan; a
  * [ConfirmKind.CHIP] action from the assistant needs `confirmed` (manual buttons are their own
  * confirmation); then the executor, with the Undo when the action has one and succeeded.
  */
@@ -374,7 +369,6 @@ class ActionDispatcher(private val executor: ActionExecutor) {
         }
         val name = action.name
         if (name.needsLocation && !context.hasLocation) return Dispatch.Rejected("needs location")
-        if (context.isAppClip && name.mutates && name !in ActionName.APP_CLIP_WRITES) return Dispatch.Rejected("not in the App Clip")
         if (name in setOf(ActionName.PLAN_EDIT, ActionName.PLAN_UNDO, ActionName.PLAN_VERSION, ActionName.CHECKOFF, ActionName.SHARE_PLAN) && !context.hasPlan) {
             return Dispatch.Rejected("no plan")
         }

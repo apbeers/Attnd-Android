@@ -2,9 +2,10 @@ package com.arcu.attnd.data.prefs
 
 import android.content.Context
 import androidx.core.content.edit
+import com.arcu.attnd.domain.AnonId
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
+import java.time.YearMonth
 import java.util.UUID
 
 /**
@@ -33,7 +34,7 @@ class DevicePrefs(context: Context) {
                     identity.edit(commit = true) { putString(KEY_DEVICE_ID, legacy) }
                     prefs.edit { remove(KEY_DEVICE_ID) }
                     AppLog.notice(
-                        LogCategory.STORAGE, LogEvent.PREFS_MIGRATED, "Device id moved to its own preferences file",
+                        LogEvent.STORAGE_PREFS_MIGRATED, "Device id moved to its own preferences file",
                         mapOf("from" to "$PREFS_NAME.$KEY_DEVICE_ID", "to" to "$DEVICE_PREFS_NAME.$KEY_DEVICE_ID"),
                     )
                 }
@@ -49,6 +50,20 @@ class DevicePrefs(context: Context) {
         get() = storedDeviceId ?: synchronized(this) {
             storedDeviceId ?: UUID.randomUUID().toString().also { setDeviceId(it) }
         }
+
+    /**
+     * The logs' monthly anonymous id (docs/shared/logging.md §2), in the device file (not backed up, so a restored
+     * phone gets its own): the stored one while it is from this calendar month, else a new random one. Never
+     * derived from [deviceId]; only ever sent with log uploads.
+     */
+    fun anonId(month: YearMonth = AnonId.month()): String = synchronized(this) {
+        val stored = identity.getString(KEY_ANON_ID, null)?.let { id ->
+            identity.getString(KEY_ANON_MONTH, null)?.let { AnonId.Stored(id, it) }
+        }
+        val resolved = AnonId.resolve(stored, month)
+        if (resolved != stored) identity.edit { putString(KEY_ANON_ID, resolved.id).putString(KEY_ANON_MONTH, resolved.month) }
+        resolved.id
+    }
 
     /** The joined event, or null when the device is not in an event. */
     var eventId: Int?
@@ -130,8 +145,8 @@ class DevicePrefs(context: Context) {
     fun dismissedUpdateBanner(eventId: Int): Int? =
         prefs.getInt("$KEY_UPDATE_BANNER$eventId", NO_EVENT).takeIf { it != NO_EVENT }
 
-    fun setDismissedUpdateBanner(eventId: Int, notificationId: Int) =
-        prefs.edit { putInt("$KEY_UPDATE_BANNER$eventId", notificationId) }
+    fun setDismissedUpdateBanner(eventId: Int, notificationId: Int?) =
+        prefs.edit { if (notificationId == null) remove("$KEY_UPDATE_BANNER$eventId") else putInt("$KEY_UPDATE_BANNER$eventId", notificationId) }
 
     // ── Planner, Live Update, onboarding (per event) ──────────────────────────
 
@@ -192,7 +207,12 @@ class DevicePrefs(context: Context) {
 
     fun setDismissedUrgent(eventId: Int, notificationId: Int) = prefs.edit { putInt("$KEY_URGENT_DISMISSED$eventId", notificationId) }
 
-    /** Urgent announcements swiped off Home (ids; the Live Update's own Dismiss is [dismissedUrgent]). */
+    fun clearDismissedUrgent(eventId: Int) = prefs.edit { remove("$KEY_URGENT_DISMISSED$eventId") }
+
+    /**
+     * Dismissed urgent announcements (ids; Home's card and, since Nov 29, 2026, the Live Update's Dismiss). The
+     * older single id [dismissedUrgent] is still read (`PlanStore.dismissedUrgent` joins both).
+     */
     fun homeUrgentDismissed(eventId: Int): Set<Int> =
         prefs.getString("$KEY_HOME_URGENT$eventId", null).orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
 
@@ -204,6 +224,13 @@ class DevicePrefs(context: Context) {
     fun remindersShown(eventId: Int): String? = prefs.getString("$KEY_REMINDERS$eventId", null)
 
     fun setRemindersShown(eventId: Int, value: String) = prefs.edit { putString("$KEY_REMINDERS$eventId", value) }
+
+    /** Reminders waiting for their time at the last Live Update refresh (comma-separated keys). */
+    fun remindersPending(eventId: Int): String? = prefs.getString("$KEY_REMINDERS_PENDING$eventId", null)
+
+    fun setRemindersPending(eventId: Int, value: String) = prefs.edit {
+        if (value.isEmpty()) remove("$KEY_REMINDERS_PENDING$eventId") else putString("$KEY_REMINDERS_PENDING$eventId", value)
+    }
 
     /** Whether the onboarding tour was shown (or skipped) for an event. */
     fun onboardingSeen(eventId: Int): Boolean = prefs.getBoolean("$KEY_ONBOARDING$eventId", false)
@@ -280,6 +307,8 @@ class DevicePrefs(context: Context) {
         /** Excluded from backup and device transfer (`data_extraction_rules.xml`). */
         const val DEVICE_PREFS_NAME = "attnd_device"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_ANON_ID = "log_anon_id"
+        private const val KEY_ANON_MONTH = "log_anon_month"
         private const val KEY_EVENT_ID = "event_id"
         private const val KEY_EVENT_CODE = "event_code"
         private const val KEY_ETAG = "bundle_etag"
@@ -303,6 +332,7 @@ class DevicePrefs(context: Context) {
         private const val KEY_URGENT = "urgent_"
         private const val KEY_URGENT_DISMISSED = "urgent_dismissed_"
         private const val KEY_REMINDERS = "reminders_shown_"
+        private const val KEY_REMINDERS_PENDING = "reminders_pending_"
         private const val KEY_ONBOARDING = "onboarding_seen_"
         private const val KEY_PERMISSION_ASKED = "permission_asked_"
         private const val KEY_PLAN_HISTORY = "plan_history_"

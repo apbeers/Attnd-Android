@@ -99,7 +99,7 @@ fun QrScannerView(onScanned: (String) -> Unit) {
                     provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 } catch (e: Exception) {
                     // No back camera or camera in use; the dialog can still be cancelled.
-                    AppLog.caught(LogCategory.UI, "qr.camera", e, LogLevel.WARNING)
+                    AppLog.caught(e, LogCategory.UI, "qr.camera", LogLevel.WARNING)
                 }
             }, ContextCompat.getMainExecutor(ctx))
             previewView

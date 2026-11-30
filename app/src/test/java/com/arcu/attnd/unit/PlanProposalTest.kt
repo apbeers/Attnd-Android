@@ -94,7 +94,7 @@ class PlanProposalTest {
         val proposal = PlanProposals.fromTurn(turn, ctx())!!
         assertEquals(ProposalKind.ADD, proposal.kind)
         assertEquals(listOf(108, 112, 107, 114), proposal.options.map { it.itemId })
-        assertEquals("Pick one of 4 to add", proposal.pill)
+        assertEquals("Pick one of 4", proposal.pill)
         assertEquals(
             listOf("111", "109", "option 0: 108", "lunch", "102", "option 2: 107", "103", "105", "option 1: 112", "113", "101", "option 3: 114", "104"),
             PreviewRows.of(plan, proposal, sat, bundle).text(),
@@ -153,6 +153,9 @@ class PlanProposalTest {
             mealsMoved = listOf(MealSlot(sat, MealKind.DINNER)),
         )
         assertEquals("−2 items, +1 lunch break, dinner break moved", ProposalText.diff(meals))
+        // Meal breaks pluralise; removed, then added, then moved (as iOS `PlanPreview.diffText`).
+        val two = meals.copy(mealsAdded = meals.mealsAdded + meals.mealsAdded.map { it.copy(date = it.date.plusDays(1)) })
+        assertEquals("−2 items, +2 lunch breaks, dinner break moved", ProposalText.diff(two))
     }
 
     @Test
@@ -162,32 +165,53 @@ class PlanProposalTest {
         assertEquals(ProposalKind.SHARED, proposal.kind)
         assertEquals(listOf("Use this plan"), proposal.options.map { it.label })
         assertEquals(listOf("109 added", "103 added"), PreviewRows.of(null, proposal, sat, bundle).text())
-        assertEquals("Shared plan · +2 items", proposal.pill)
+        assertEquals("+2 items", proposal.pill)
     }
 
     // ── Replies ─────────────────────────────────────────────────────────────
 
     @Test
     fun replies() {
-        fun parse(text: String, n: Int = 3) = ProposalReply.parse(text, n)
-        assertEquals(ProposalReply.Apply(0), parse("do it"))
-        assertEquals(ProposalReply.Apply(0), parse("Yes!"))
-        assertEquals(ProposalReply.Apply(0), parse("ok"))
-        assertEquals(ProposalReply.Apply(1), parse("the second one"))
-        assertEquals(ProposalReply.Apply(1), parse("2nd"))
-        assertEquals(ProposalReply.Apply(2), parse("option 3"))
-        assertEquals(ProposalReply.Apply(2), parse("#3"))
-        assertEquals(ProposalReply.Apply(0), parse("1"))
-        assertEquals(ProposalReply.Apply(2), parse("the last one"))
-        assertEquals(ProposalReply.Cancel, parse("no"))
-        assertEquals(ProposalReply.Cancel, parse("Cancel"))
-        assertEquals(ProposalReply.Cancel, parse("never mind"))
-        assertEquals(ProposalReply.Invalid("There are only 3 options."), parse("option 4"))
+        // The shared cases (iOS PlanProposalTests.testReplies has the same).
+        fun parse(text: String, n: Int) = ProposalReply.parse(text, n)
+        assertEquals(ProposalReply.Apply(0), parse("do it", 3))
+        assertEquals(ProposalReply.Apply(0), parse("Yes!", 3))
+        assertEquals(ProposalReply.Apply(0), parse("y", 3))
+        assertEquals(ProposalReply.Apply(0), parse("ok", 3))
+        assertEquals(ProposalReply.Apply(0), parse("confirm", 3))
+        assertEquals(ProposalReply.Apply(0), parse("this one", 3))
+        assertEquals(ProposalReply.Apply(1), parse("the second one", 3))
+        assertEquals(ProposalReply.Apply(1), parse("2nd", 3))
+        assertEquals(ProposalReply.Apply(2), parse("option 3", 3))
+        assertEquals(ProposalReply.Apply(2), parse("#3", 3))
+        assertEquals(ProposalReply.Apply(0), parse("1", 3))
+        assertEquals(ProposalReply.Apply(1), parse("2", 2))
+        assertEquals(ProposalReply.Apply(1), parse("option two", 3))
+        assertEquals(ProposalReply.Apply(1), parse("number 2", 3))
+        assertEquals(ProposalReply.Apply(0), parse("go with the first", 2))
+        assertEquals(ProposalReply.Apply(3), parse("the last one", 4))
+        assertEquals(ProposalReply.Apply(2), parse("third", 3))
+        assertEquals(ProposalReply.Cancel, parse("no", 3))
+        assertEquals(ProposalReply.Cancel, parse("n", 3))
+        assertEquals(ProposalReply.Cancel, parse("Cancel", 3))
+        assertEquals(ProposalReply.Cancel, parse("Never mind", 3))
+        assertEquals(ProposalReply.Cancel, parse("not now", 3))
+        assertEquals(ProposalReply.Cancel, parse("keep it", 3))
+        assertEquals(ProposalReply.Cancel, parse("no thank you", 3))
+        assertEquals(ProposalReply.Cancel, parse("dont", 3))
+        assertEquals(ProposalReply.Cancel, parse("not that", 3))
+        assertEquals(ProposalReply.Cancel, parse("leave it", 3))
+        assertEquals(ProposalReply.Invalid("There are only 3 options."), parse("option 4", 3))
+        assertEquals(ProposalReply.Invalid("There are only 2 options."), parse("option 3", 2))
         assertEquals(ProposalReply.Invalid("There's only one suggestion."), parse("the second one", 1))
-        assertEquals(ProposalReply.None, parse("tacos"))
-        assertEquals(ProposalReply.None, parse("remove juniper lane"))
+        assertEquals(ProposalReply.Invalid("There are only 3 options."), parse("fifth", 3))
+        assertEquals(ProposalReply.None, parse("tacos", 3))
+        assertEquals(ProposalReply.None, parse("remove juniper lane", 3))
+        assertEquals(ProposalReply.None, parse("add tacos", 2))
+        assertEquals(ProposalReply.None, parse("no one", 3))
         assertEquals(ProposalReply.None, parse("do it", 0))
-        assertEquals(ProposalReply.None, parse("   "))
+        assertEquals(ProposalReply.None, parse("   ", 3))
+        assertEquals(ProposalReply.None, parse("", 2))
     }
 
     // ── Without on-device AI ────────────────────────────────────────────────

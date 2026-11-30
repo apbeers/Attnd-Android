@@ -4,21 +4,21 @@ import android.os.SystemClock
 import com.arcu.attnd.AttndApplication
 import com.arcu.attnd.data.RefreshResult
 import com.arcu.attnd.domain.AppLog
+import com.arcu.attnd.domain.InAppBanner
 import com.arcu.attnd.domain.LiveUpdates
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PerfMetric
 import com.arcu.attnd.live.LiveNotifications
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import com.arcu.attnd.domain.InAppBanner
 import kotlinx.coroutines.launch
 
 /**
  * Receives FCM messages (API_V2.md, "Push notifications"):
  * - `type=notification`: an organizer notification. Shown with our channel; tapping opens the Notifications tab.
  *   With `priority=urgent` (API-011; data-only, `title`/`body` in `data`): the urgent channel, whatever
- *   the in-app opt-in, and the Live Update's urgent mode.
+ *   the in-app opt-in, and the Live Update's urgent mode; while the app is open, posted silently and shown as the
+ *   red in-app banner.
  * - `type=content_updated`: a silent data message (API-007: sent to every device in the event with
  *   a token, opted in to notifications or not; debounced and collapsible). The bundle is refetched
  *   silently after a random 0–10 s delay, unless it is already at the pushed `content_version`.
@@ -50,9 +50,9 @@ class AttndMessagingService : FirebaseMessagingService() {
             else -> if (data[PushNotifications.KEY_TYPE] == "notification") "notification" else "unknown"
         }
         val foreground = graph.logSink.isForeground
-        if (!foreground) AppLog.info(LogCategory.BACKGROUND, LogEvent.WAKE, "Woken by a push", mapOf("reason" to "silent_push"))
+        if (!foreground) AppLog.info(LogEvent.BACKGROUND_WAKE, "Woken by a push", mapOf("reason" to "silent_push"))
         AppLog.info(
-            LogCategory.PUSH, LogEvent.PUSH_RECEIVED, "Push $type",
+            LogEvent.PUSH_RECEIVED, "Push $type",
             mapOf(
                 "type" to type,
                 "priority" to data[PushNotifications.KEY_PRIORITY],
@@ -75,7 +75,7 @@ class AttndMessagingService : FirebaseMessagingService() {
                         }
                     }
                 } else {
-                    AppLog.info(LogCategory.PUSH, LogEvent.PUSH_HANDLED, "content_updated for another event: ignored", mapOf("type" to type, "action" to "ignored_other_event"))
+                    AppLog.info(LogEvent.PUSH_HANDLED, "content_updated for another event: ignored", mapOf("type" to type, "action" to "ignored_other_event"))
                 }
             }
             else -> {
@@ -86,9 +86,12 @@ class AttndMessagingService : FirebaseMessagingService() {
                 if (data[PushNotifications.KEY_PRIORITY]?.trim()?.lowercase() == PushNotifications.PRIORITY_URGENT) {
                     // API-011: data-only, high priority, sent to every device in the event. Shown on the
                     // urgent channel whenever POST_NOTIFICATIONS is granted, even with the in-app opt-in
-                    // off; the Live Update switches to urgent mode.
-                    LiveNotifications.showUrgent(this, serverId, title ?: "Urgent update", body.orEmpty())
-                    AppLog.notice(LogCategory.PUSH, LogEvent.PUSH_HANDLED, "Urgent notification shown", mapOf("type" to type, "action" to "urgent", "ms" to SystemClock.elapsedRealtime() - received))
+                    // off; the Live Update switches to urgent mode. While the app is open it shows as the red in-app
+                    // banner (10 s) and the notification is posted silently (no heads-up or sound; iOS the same).
+                    val inApp = foreground && isForCurrentEvent
+                    LiveNotifications.showUrgent(this, serverId, title ?: "Urgent update", body.orEmpty(), silent = inApp)
+                    if (inApp) graph.inAppBanners.tryEmit(InAppBanner(serverId, title ?: "Urgent update", body.orEmpty(), urgent = true))
+                    AppLog.notice(LogEvent.PUSH_HANDLED, "Urgent notification shown", mapOf("type" to type, "action" to "urgent", "ms" to SystemClock.elapsedRealtime() - received))
                     if (isForCurrentEvent && eventId != null && serverId != null) {
                         graph.appScope.launch { graph.liveUpdates.onUrgent(eventId, serverId, title.orEmpty(), body.orEmpty()) }
                     }
@@ -99,7 +102,7 @@ class AttndMessagingService : FirebaseMessagingService() {
                     val inApp = foreground && isForCurrentEvent
                     PushNotifications.show(this, title ?: "Event update", body.orEmpty(), id, serverId, silent = inApp)
                     if (inApp) graph.inAppBanners.tryEmit(InAppBanner(serverId, title.orEmpty(), body.orEmpty()))
-                    AppLog.info(LogCategory.PUSH, LogEvent.PUSH_HANDLED, "Notification shown", mapOf("type" to type, "action" to "shown", "ms" to SystemClock.elapsedRealtime() - received))
+                    AppLog.info(LogEvent.PUSH_HANDLED, "Notification shown", mapOf("type" to type, "action" to "shown", "ms" to SystemClock.elapsedRealtime() - received))
                 }
                 if (isForCurrentEvent) graph.appScope.launch { repository.refresh(silent = true) }
             }

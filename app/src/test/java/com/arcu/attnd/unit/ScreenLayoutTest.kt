@@ -248,6 +248,25 @@ class ScreenLayoutTest {
     }
 
     @Test
+    fun withinWalkFromTheDistance() {
+        assertFalse(ScreenFacts.withinWalk(null))
+        assertTrue("here counts", ScreenFacts.withinWalk(0.0))
+        assertTrue(ScreenFacts.withinWalk(8_000.0))
+        assertFalse(ScreenFacts.withinWalk(8_000.5))
+        assertFalse(ScreenFacts.withinWalk(Double.NaN))
+        assertFalse(ScreenFacts.withinWalk(-1.0))
+        val place = bundle.locations.first { it.coordinate != null }
+        val l = layouts(
+            """{"screens": {"place_detail": {"sections": [{"type": "header", "when": "within_walk"}, {"type": "directions", "when": "not:within_walk"}]}}}""",
+        )
+        val near = ScreenFacts.place(place, bundle, state.copy(withinWalk = ScreenFacts.withinWalk(120.0)))
+        val far = ScreenFacts.place(place, bundle, state.copy(withinWalk = ScreenFacts.withinWalk(12_000.0)))
+        assertTrue("within_walk" in near)
+        assertEquals(listOf("header"), types(ScreenLayout.resolve(LayoutScreen.PLACE_DETAIL, l, near)))
+        assertEquals(listOf("directions"), types(ScreenLayout.resolve(LayoutScreen.PLACE_DETAIL, l, far)))
+    }
+
+    @Test
     fun nowPlayingNeedsAPinnedPlace() {
         // Juniper Lane on the Main Stage.
         assertTrue("now_playing" in ScreenFacts.common(bundle, state.copy(now = PlannerFixture.sat("11:30").toInstant())))

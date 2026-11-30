@@ -256,7 +256,7 @@ private suspend fun currentLocation(context: Context): Pair<Double, Double>? {
             ?: client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
         location?.let { it.latitude to it.longitude }
     } catch (e: Exception) {
-        AppLog.caught(LogCategory.LOCATION, "launch.location", e, LogLevel.WARNING)
+        AppLog.caught(e, LogCategory.LOCATION, "launch.location", LogLevel.WARNING)
         null
     }
 }

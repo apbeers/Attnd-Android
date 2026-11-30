@@ -43,9 +43,16 @@ object Walking {
         return WalkRoute(straight * DETOUR_FACTOR, estimateSeconds(straight), listOf(origin, destination), isEstimate = true)
     }
 
-    /** Whether a service route is plausible; otherwise the estimate is shown instead. */
+    /**
+     * Whether a service route is plausible; otherwise the estimate is shown instead (iOS `WalkTime.acceptsRoute`):
+     * longer than 0 and at most 2.5 × the straight line, which counts as at least 1 m.
+     */
     fun accept(routeMeters: Double, straightMeters: Double): Boolean =
-        routeMeters.isFinite() && routeMeters >= 0 && (straightMeters < 1 || routeMeters <= straightMeters * MAX_ROUTE_RATIO)
+        routeMeters.isFinite() && routeMeters > 0 && routeMeters <= MAX_ROUTE_RATIO * maxOf(straightMeters, 1.0)
+
+    /** A service [route] that can be shown: [accept] its length, a time above 0 and a line of at least 2 points. */
+    fun accept(route: WalkRoute, straightMeters: Double): Boolean =
+        !route.isEstimate && route.durationSeconds > 0 && route.points.size >= 2 && accept(route.distanceMeters, straightMeters)
 
     fun isNearby(meters: Double): Boolean = meters <= NEARBY_METERS
 

@@ -1,0 +1,17 @@
+# Config for scripts/docs/check.py (the same script as attnd-web's; see ../Attnd-Web/docs/README.md → Keeping docs true).
+[repo]
+name = "attnd-android"
+
+[budgets]
+claude_md_lines = 200
+doc_chars = 40000
+
+[coverage]
+include = ["**"]
+exclude = ["docs/**", "CLAUDE.md", ".claude/**", "local.properties"]
+
+[paths]
+allow_missing = ["local.properties", "signing.properties", "google-services.json", "app/google-services.json", "filesDir/event_bundle.json", "attnd_device.xml", "mapping.txt", "filesDir/logs/current.jsonl", "previous.jsonl", "current.jsonl", "filesDir/logs/crash.txt"]
+
+[must_list]
+"docs/files.md" = ["app/src/main/java/**/*.kt"]

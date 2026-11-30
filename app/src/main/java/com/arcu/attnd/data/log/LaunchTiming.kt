@@ -1,7 +1,6 @@
 package com.arcu.attnd.data.log
 
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PerfMetric
 
@@ -46,7 +45,7 @@ object LaunchTiming {
         AppLog.endAsync(SECTION, launch.cookie)
         val ms = (nowUptimeMs - launch.startMs).coerceAtLeast(0)
         val kind = if (launch.cold) "cold" else "warm"
-        AppLog.info(LogCategory.LIFECYCLE, LogEvent.LAUNCH, "Launch ($kind) in $ms ms", mapOf("kind" to kind, "ms" to ms, "restored" to restored))
+        AppLog.info(LogEvent.LIFECYCLE_LAUNCH, "Launch ($kind) in $ms ms", mapOf("kind" to kind, "ms" to ms, "restored" to restored))
         // API-014: only launches into an event count.
         perf?.recordInEvent(if (launch.cold) PerfMetric.LAUNCH_COLD else PerfMetric.LAUNCH_WARM, PerfMetric.launchBucket(ms))
     }

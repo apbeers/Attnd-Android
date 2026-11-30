@@ -29,7 +29,8 @@ data class DayRoute(val date: LocalDate, val stops: List<RouteStop>, val legs: L
  *   one are skipped); consecutive items at the same location share one stop. Stops are numbered from 1.
  * - **Legs**: between consecutive stops; each starts as [Walking.estimate] (straight line × 1.2 at
  *   1.3 m/s) and is upgraded by [withServiceLegs]: a service route replaces the estimate only when
- *   [Walking.accept] (≤ 2.5 × the straight line); a missing / rejected one keeps the estimate.
+ *   [Walking.accept] (a service route with a time and ≥ 2 points, ≤ 2.5 × the straight line); a missing /
+ *   rejected one keeps the estimate.
  * - **Totals**: the sum of the legs' distances and durations.
  * - One Routes API `computeRoutes` call covers the day ([waypoints]: origin, intermediates,
  *   destination) when it has 2–25 stops; with more the estimates stay.
@@ -69,7 +70,7 @@ object DayRoutes {
     /** [route] with the service's per-leg routes ([service] index = leg index; null = keep the estimate). */
     fun withServiceLegs(route: DayRoute, service: List<WalkRoute?>): DayRoute = route.copy(
         legs = route.legs.mapIndexed { index, leg ->
-            val candidate = service.getOrNull(index)?.takeIf { !it.isEstimate && Walking.accept(it.distanceMeters, leg.straightMeters) }
+            val candidate = service.getOrNull(index)?.takeIf { Walking.accept(it, leg.straightMeters) }
             if (candidate != null) leg.copy(route = candidate) else leg
         },
     )

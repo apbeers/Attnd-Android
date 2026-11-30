@@ -32,7 +32,7 @@ class PreviewPoller(private val repository: EventRepository) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.NET, "preview_changes", e, LogLevel.WARNING)
+                AppLog.caught(e, LogCategory.NET, "preview_changes", LogLevel.WARNING)
                 delay(PreviewPoll.ERROR_WAIT_MS)
                 continue
             }

@@ -28,7 +28,7 @@ class BlockStoreDeviceId(context: Context) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        AppLog.caught(LogCategory.STORAGE, "blockstore.read", e, LogLevel.NOTICE)
+        AppLog.caught(e, LogCategory.STORAGE, "blockstore.read", LogLevel.NOTICE)
         null
     }
 
@@ -43,7 +43,7 @@ class BlockStoreDeviceId(context: Context) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        AppLog.caught(LogCategory.STORAGE, "blockstore.write", e, LogLevel.NOTICE)
+        AppLog.caught(e, LogCategory.STORAGE, "blockstore.write", LogLevel.NOTICE)
         false
     }
 }

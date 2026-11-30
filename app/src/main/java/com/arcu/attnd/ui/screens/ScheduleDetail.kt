@@ -44,7 +44,6 @@ import com.arcu.attnd.domain.EventTime
 import com.arcu.attnd.domain.Glance
 import com.arcu.attnd.domain.LayoutScreen
 import com.arcu.attnd.domain.LayoutSection
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PlanShare
 import com.arcu.attnd.domain.RelativeTime
@@ -161,9 +160,9 @@ private fun ShareButton(bundle: EventBundle, item: ScheduleItem) {
     if (LocalScreenshotMode.current) return
     val context = LocalContext.current
     OutlinedButton(onClick = {
-        val link = PlanShare.itemLink(item.id, bundle)
+        val link = PlanShare.itemLink(item.id, bundle, PlanShare.linkHost(com.arcu.attnd.data.net.ServerHost.host))
         AppLog.info(
-            LogCategory.UI, LogEvent.SHARE_CREATED, "Share link made (item)",
+            LogEvent.SHARE_CREATED, "Share link made (item)",
             mapOf("target" to "item", "items" to 1, "payload_len" to link.substringAfterLast('/').length, "via" to "share_sheet"),
         )
         AssistantIntents.share(context, link, item.name)

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import com.arcu.attnd.AttndApplication
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import kotlinx.coroutines.launch
 
@@ -26,7 +25,7 @@ class LiveUpdateReceiver : BroadcastReceiver() {
             else -> "boot" // BOOT_COMPLETED, MY_PACKAGE_REPLACED, TIMEZONE_CHANGED
         }
         if (!app.graph.logSink.isForeground) {
-            AppLog.info(LogCategory.BACKGROUND, LogEvent.WAKE, "Woken: $reason", mapOf("reason" to reason))
+            AppLog.info(LogEvent.BACKGROUND_WAKE, "Woken: $reason", mapOf("reason" to reason))
         }
         val pending = goAsync()
         app.graph.appScope.launch {

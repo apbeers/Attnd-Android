@@ -22,7 +22,7 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         if (host != HOST) return null
@@ -43,7 +43,7 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val token = uri.rawQuery.orEmpty().split('&')
             .map { it.split('=', limit = 2) }
@@ -61,8 +61,8 @@ object JoinLinks {
     data class ShareLink(val eventCode: String, val payload: String)
 
     /**
-     * `https://attnd.app/p/<code>/<payload>` (with or without `www.`, a trailing slash, query or
-     * fragment) → its code and payload; null for anything else (also `/p/<code>/<payload>/qr.svg`).
+     * `https://attnd.app/p/<code>/<payload>` or `https://dev.attnd.app/p/…` ([PlanShare.LINK_HOSTS], with or without
+     * `www.`, a trailing slash, query or fragment) → its code and payload; null for anything else (also `/p/<code>/<payload>/qr.svg`).
      */
     fun parseShareLink(raw: String?): ShareLink? {
         val value = raw?.trim().orEmpty()
@@ -70,10 +70,10 @@ object JoinLinks {
         val uri = try {
             URI(if (value.contains("://")) value else "https://$value")
         } catch (_: Exception) {
-            return null
+            return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-        if (host != HOST) return null
+        if (host !in PlanShare.LINK_HOSTS) return null
         val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
         if (segments.size != 3 || segments[0] != "p") return null
         val code = decode(segments[1]).trim()
@@ -101,6 +101,6 @@ object JoinLinks {
     private fun decode(value: String): String = try {
         URLDecoder.decode(value, StandardCharsets.UTF_8)
     } catch (_: Exception) {
-        value
+        value // Not logged: a value that isn't URL-encoded is used as it is.
     }
 }

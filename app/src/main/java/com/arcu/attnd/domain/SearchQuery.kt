@@ -15,8 +15,9 @@ sealed interface DayWord {
 }
 
 /**
- * The time words of a query (always in the event's time zone). Every part that is set must hold
- * for a schedule item; [now] and [next] together mean "now or next".
+ * The time words of a query (always in the event's time zone). Words of one kind are alternatives
+ * ([now] or [next]; any of the [days]; any of the [clocks]); every kind that is set must hold, and
+ * [tonight] is a kind of its own.
  */
 data class TimeFilter(
     val now: Boolean = false,
@@ -64,10 +65,10 @@ data class SearchQuery(
             "sun" to DayOfWeek.SUNDAY,
         )
 
-        // 3pm, 3 pm, 3:30pm, 3:30 p.m., 12am
-        private val CLOCK_12H = Regex("""(?<![\w:])(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?\s?m\.?(?![\w])""")
+        // 3pm, 3 pm, 3:30pm, 3:30 p.m., 12am, 3p, 3 a
+        private val CLOCK_12H = Regex("""(?<![\w:])(\d{1,2})(?::([0-5]\d))?\s*([ap])(?:\.?\s?m)?\.?(?![\w])""")
 
-        // 3:30, 15:00 (an hour of 1–12 without am/pm means both the AM and the PM time)
+        // 3:30, 15:00, 12:30 (an hour of 1–12 without am/pm means both the AM and the PM time)
         private val CLOCK_24H = Regex("""(?<![\w:])([01]?\d|2[0-3]):([0-5]\d)(?![\w:])""")
         private val NOON = Regex("""(?<![\w])noon(?![\w])""")
         private val MIDNIGHT = Regex("""(?<![\w])midnight(?![\w])""")
@@ -97,8 +98,12 @@ data class SearchQuery(
             rest = CLOCK_24H.replace(rest) { match ->
                 val hour = match.groupValues[1].toInt()
                 val minute = match.groupValues[2].toInt()
-                clocks += LocalTime.of(hour, minute)
-                if (hour in 1..11) clocks += LocalTime.of(hour + 12, minute)
+                if (hour in 1..12) {
+                    clocks += LocalTime.of(hour % 12, minute)
+                    clocks += LocalTime.of(hour % 12 + 12, minute)
+                } else {
+                    clocks += LocalTime.of(hour, minute)
+                }
                 " "
             }
             rest = NOON.replace(rest) {
@@ -153,7 +158,11 @@ data class SearchQuery(
     }
 }
 
-/** Evaluates a [TimeFilter] against schedule items, in the event's time zone. */
+/**
+ * Evaluates a [TimeFilter] against schedule items, in the event's time zone (iOS `EventSearch.matches`):
+ * day words and `tonight` look at the day an item starts on; a clock time is checked on every one of
+ * [eventDays] (see [searchDays]).
+ */
 class TimeMatcher(
     private val filter: TimeFilter,
     private val zone: ZoneId,
@@ -162,48 +171,40 @@ class TimeMatcher(
 ) {
     private val today: LocalDate = now.atZone(zone).toLocalDate()
 
-    /** Dates named by the day words (null = no day word). */
-    private val namedDays: Set<LocalDate>? = filter.days.takeIf { it.isNotEmpty() }?.flatMap { day ->
-        when (day) {
-            DayWord.Today -> listOf(today)
-            DayWord.Tomorrow -> listOf(today.plusDays(1))
-            is DayWord.Weekday -> eventDays.filter { it.dayOfWeek == day.day }.ifEmpty {
-                listOf((0L..6L).map { today.plusDays(it) }.first { it.dayOfWeek == day.day })
-            }
-        }
-    }?.toSet()
-
     fun matches(item: ScheduleItem): Boolean {
         if (filter.isEmpty) return true
         val start = item.startTime?.toInstant() ?: return false
         val end = effectiveEnd(item) ?: return false
+        val startLocal = start.atZone(zone)
         if (filter.now || filter.next) {
             val isNow = !start.isAfter(now) && end.isAfter(now)
             val isNext = start.isAfter(now) && !start.isAfter(now.plus(ScheduleGrouping.UP_NEXT_WINDOW))
             if (!((filter.now && isNow) || (filter.next && isNext))) return false
         }
         if (filter.tonight) {
-            val local = start.atZone(zone)
-            if (local.toLocalDate() != today || local.toLocalTime().isBefore(TONIGHT_STARTS)) return false
+            if (startLocal.toLocalDate() != today || startLocal.toLocalTime().isBefore(TONIGHT_STARTS)) return false
+        }
+        if (filter.days.isNotEmpty()) {
+            val startDay = startLocal.toLocalDate()
+            val onDay = filter.days.any { day ->
+                when (day) {
+                    DayWord.Today -> startDay == today
+                    DayWord.Tomorrow -> startDay == today.plusDays(1)
+                    is DayWord.Weekday -> startDay.dayOfWeek == day.day
+                }
+            }
+            if (!onDay) return false
         }
         if (filter.clocks.isNotEmpty()) {
-            val days = namedDays ?: (if (filter.tonight) setOf(today) else eventDays.toSet())
-            val atClock = days.any { day ->
+            val atClock = eventDays.any { day ->
                 filter.clocks.any { clock ->
                     val moment = day.atTime(clock).atZone(zone).toInstant()
                     val inProgress = !start.isAfter(moment) && end.isAfter(moment)
-                    val startsSoonAfter = !start.isBefore(moment) && !start.isAfter(moment.plus(CLOCK_WINDOW))
+                    val startsSoonAfter = !start.isBefore(moment) && start.isBefore(moment.plus(CLOCK_WINDOW))
                     inProgress || startsSoonAfter
                 }
             }
             if (!atClock) return false
-        } else if (namedDays != null) {
-            val overlaps = namedDays.any { day ->
-                val dayStart = day.atStartOfDay(zone).toInstant()
-                val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
-                start.isBefore(dayEnd) && end.isAfter(dayStart)
-            }
-            if (!overlaps) return false
         }
         return true
     }
@@ -211,10 +212,13 @@ class TimeMatcher(
     companion object {
         val TONIGHT_STARTS: LocalTime = LocalTime.of(17, 0)
 
-        /** A clock time also finds items starting up to this long after it. */
+        /** A clock time also finds items starting less than this long after it. */
         val CLOCK_WINDOW: Duration = Duration.ofMinutes(30)
 
         private const val MAX_EVENT_DAYS = 31L
+
+        /** At most this many days of the event's date range are searched for clock times. */
+        private const val MAX_SEARCH_DAYS = 31L
 
         fun effectiveEnd(item: ScheduleItem): Instant? {
             val start = item.startTime?.toInstant() ?: return null
@@ -223,8 +227,24 @@ class TimeMatcher(
         }
 
         /**
+         * The days a clock time is checked on (iOS `EventSearchIndex.eventDays`): the event's start date to its
+         * end date (at most 31 days), plus every day a schedule item starts on, in the event's zone, sorted.
+         */
+        fun searchDays(bundle: EventBundle): List<LocalDate> {
+            val zone = bundle.event.zone
+            val days = sortedSetOf<LocalDate>()
+            bundle.event.startTime?.let { start ->
+                val first = EventTime.localDate(start, zone)
+                val last = bundle.event.endTime?.let { EventTime.localDate(it, zone) }?.takeIf { !it.isBefore(first) } ?: first
+                generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.take(MAX_SEARCH_DAYS.toInt()).forEach { days += it }
+            }
+            bundle.schedule.forEach { item -> item.startTime?.let { days += EventTime.localDate(it, zone) } }
+            return days.toList()
+        }
+
+        /**
          * The event's calendar days in its zone: start date to end date, else the days schedule items
-         * start on, else today.
+         * start on, else today. (The planner and the assistant; search uses [searchDays].)
          */
         fun eventDays(bundle: EventBundle, now: Instant): List<LocalDate> {
             val zone = bundle.event.zone

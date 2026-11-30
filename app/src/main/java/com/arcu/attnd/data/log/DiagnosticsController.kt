@@ -7,7 +7,8 @@ import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.DebugMode
 import com.arcu.attnd.domain.DebugSession
 import com.arcu.attnd.domain.DiagnosticsSource
-import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.ErrorUploadBudget
+import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogFilter
 import com.arcu.attnd.domain.LogJson
@@ -38,13 +39,16 @@ data class DiagnosticsState(
     val uploadsSuspended: Boolean = false,
 ) {
     val debugMode: Boolean get() = dev || session != null
+
+    /** The log viewer's name: "Logs" in dev and local builds, "Recent logs" in production (debug mode too, as iOS). */
+    val viewerTitle: String get() = if (dev) "Logs" else "Recent logs"
 }
 
 /**
- * Debug mode, levels and uploads (logging spec §2–3). Production keeps only errors (`error` and above) on
- * the device, until the user turns on debug logging for 10 minutes (a new random `D-XXXXX` code; uploads
- * start when it is turned on, nothing from before); the session's expiry is stored, so it ends on time
- * across restarts. Dev builds keep one code per install and always log `debug` and upload; local
+ * Debug mode, levels and uploads (docs/shared/logging.md §4). Production keeps errors on the device, the last 50
+ * `debug`+ records in memory, and uploads each warning or error with up to 50 records before it ([ErrorUploader], anonymous, ≤ 20 an hour),
+ * until the user turns on debug logging for 10 minutes (a new random `D-XXXXX` code; everything uploads from
+ * when it is turned on, nothing from before); the session's expiry is stored, so it ends on time across restarts. Dev builds keep one code per install and always log `debug` and upload; local
  * `debug` builds ([uploads] false) log `debug` too but never upload, like iOS's Xcode builds.
  * Diagnostics preferences are local only (excluded from backup; never linked to the device id).
  */
@@ -58,6 +62,8 @@ class DiagnosticsController(
     private val scope: CoroutineScope,
     source: DiagnosticsSource,
     send: suspend (gzipJson: ByteArray) -> HttpResponse,
+    /** This month's anonymous id (re-read when the app goes to the background, so a new month gets a new one). */
+    private val anonId: () -> String = { LogContext.anonId.orEmpty() },
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -73,6 +79,16 @@ class DiagnosticsController(
 
     private val uploader = LogUploader(store, scope, source, cursors, send)
 
+    /** Production: warnings and errors with their breadcrumbs, anonymously (release builds outside debug mode). */
+    private val errors = ErrorUploader(
+        scope, source,
+        budget = object : ErrorUploader.BudgetStore {
+            override fun get() = ErrorUploadBudget.decode(prefs.getString(KEY_ERROR_BUDGET, null))
+            override fun set(value: ErrorUploadBudget) = prefs.edit { putString(KEY_ERROR_BUDGET, value.encode()) }
+        },
+        send = send,
+    )
+
     /** The last upload attempt, for the log viewer. */
     val lastUploadResult: String? get() = uploader.lastResult
 
@@ -81,6 +97,7 @@ class DiagnosticsController(
 
     init {
         AppLog.allowText = dev
+        sink.onRecords = errors::onRecords
         val session = if (dev) {
             DebugSession.permanent(devCode())
         } else {
@@ -89,7 +106,7 @@ class DiagnosticsController(
         }
         apply(session)
         if (session != null && !dev) {
-            AppLog.notice(LogCategory.LOGGING, LogEvent.DEBUG_MODE, "Debug logging continues after a restart", mapOf("on" to true, "reason" to "restart"))
+            AppLog.notice(LogEvent.LOGGING_DEBUG_MODE, "Debug logging continues after a restart", mapOf("on" to true, "reason" to "restart"))
         }
         if (dev && uploads) {
             // Dev builds: upload once 200 records are waiting, not only every 30 s.
@@ -110,14 +127,14 @@ class DiagnosticsController(
         val session = DebugSession.start(DebugMode.newCode(), now())
         prefs.edit { putString(KEY_SESSION, session.encode()) }
         apply(session)
-        AppLog.notice(LogCategory.LOGGING, LogEvent.DEBUG_MODE, "Debug logging on for 10 minutes", mapOf("on" to true, "minutes" to 10, "reason" to "user"))
+        AppLog.notice(LogEvent.LOGGING_DEBUG_MODE, "Debug logging on for 10 minutes", mapOf("on" to true, "minutes" to 10, "reason" to "user"))
     }
 
     /** "Turn off" in About & support, or the 10 minutes are over ([expired]). */
     fun stopDebugMode(expired: Boolean = false) {
         if (dev) return
         if (_state.value.session == null) return
-        AppLog.notice(LogCategory.LOGGING, LogEvent.DEBUG_MODE, "Debug logging off", mapOf("on" to false, "reason" to if (expired) "expired" else "user"))
+        AppLog.notice(LogEvent.LOGGING_DEBUG_MODE, "Debug logging off", mapOf("on" to false, "reason" to if (expired) "expired" else "user"))
         prefs.edit { remove(KEY_SESSION) }
         // Let the final flush pick up the "off" line before uploads stop.
         scope.launch {
@@ -131,12 +148,15 @@ class DiagnosticsController(
     /** Store-screenshot mode: nothing is uploaded from this process. */
     fun suspendUploads() {
         uploader.stop()
+        errors.enabled = false
+        AppLog.setLevels(AppLog.diskLevel, breadcrumbs = false)
         sink.diag = null
         _state.value = _state.value.copy(uploadsSuspended = true)
     }
 
     /** The app went to the background: send what's pending. */
     fun onBackground() {
+        LogContext.anonId = anonId()
         if (_state.value.session != null && !_state.value.uploadsSuspended) uploader.flush()
     }
 
@@ -154,16 +174,18 @@ class DiagnosticsController(
         val lines = store.lines()
         val chosen = if (filter == null) lines else lines.filter { line -> LogJson.decode(line)?.let(filter::matches) == true }
         store.export(file, chosen)
-        AppLog.info(LogCategory.LOGGING, LogEvent.EXPORT, "Exported ${chosen.size} log lines", mapOf("entries" to chosen.size))
+        AppLog.info(LogEvent.LOGGING_EXPORT, "Exported ${chosen.size} log lines", mapOf("entries" to chosen.size))
         file
     }
 
     private fun apply(session: DebugSession?, stopUploads: Boolean = true) {
         val active = session?.takeIf { it.isActive(now()) }
-        AppLog.minLevel = DebugMode.level(dev, active, now())
         sink.diag = active?.code?.takeIf { !_state.value.uploadsSuspended }
         _state.value = _state.value.copy(session = active)
         expiryJob?.cancel()
+        errors.enabled = !dev && uploads && active == null && !_state.value.uploadsSuspended
+        // Production outside debug mode: errors on disk, `debug`+ in memory as the error uploads' breadcrumbs.
+        AppLog.setLevels(DebugMode.level(dev, active, now()), breadcrumbs = errors.enabled)
         if (active != null) {
             if (!_state.value.uploadsSuspended) uploader.start(active, DebugMode.reason(dev))
             if (!dev) {
@@ -188,6 +210,7 @@ class DiagnosticsController(
         private const val KEY_SESSION = "debug_session"
         private const val KEY_DEV_CODE = "dev_debug_code"
         private const val KEY_CURSOR = "upload_cursor_"
+        private const val KEY_ERROR_BUDGET = "error_upload_budget"
         private const val FINAL_FLUSH_MS = 1_500L
         private val EXPORT_STAMP: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT).withZone(ZoneOffset.UTC)

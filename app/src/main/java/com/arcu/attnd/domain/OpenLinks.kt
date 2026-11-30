@@ -90,7 +90,7 @@ object OpenLinks {
             else try {
                 URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8)
             } catch (_: IllegalArgumentException) {
-                null
+                null // Not logged: a malformed query value in a link is simply absent.
             }
         }
 }

@@ -1,7 +1,14 @@
+---
+kind: reference
+summary: How to sign and upload the app to Google Play by hand.
+read-when: releasing by hand or changing signing
+owns:
+---
+
 # Android Release Pipeline — Setup Guide
 
-The workflow at `.github/workflows/android-release.yml` triggers on every push
-to `main` and uploads a signed AAB to the Google Play **internal** track.
+The workflow at `.github/workflows/android.yml` (run by hand while CI is in lean mode, see `docs/ci-and-store.md`)
+builds a signed AAB and uploads it to Google Play: `develop` → internal testing, `main` → production.
 Add the secrets below in **GitHub → Settings → Secrets and variables → Actions**
 before the first run.
 
@@ -86,15 +93,8 @@ Already set from the CI test pipeline. No action needed.
 
 ## Choosing the release track
 
-The workflow currently uploads to the **internal** track (`track: internal`).
-This lets you test the build internally before rolling it out. To change tracks,
-edit `.github/workflows/android-release.yml`:
-
-```yaml
-track: internal    # Options: internal, alpha, beta, production
-```
-
-Promoting from internal → production is done manually in Google Play Console.
+`scripts/ci/play_publish.py` picks the track by branch (`develop` → internal testing, `main` → production, staged when
+`PLAY_ROLLOUT` < 1); see `docs/ci-and-store.md`.
 
 ---
 

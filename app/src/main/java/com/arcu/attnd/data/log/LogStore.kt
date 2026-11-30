@@ -1,7 +1,6 @@
 package com.arcu.attnd.data.log
 
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogJson
 import com.arcu.attnd.domain.LogRecord
@@ -21,12 +20,17 @@ class LogStore(private val dir: File, private val maxBytes: Long = DEFAULT_MAX_B
     private val previous = File(dir, "previous.jsonl")
     private var nextSeq: Long = -1
 
-    /** Assigns `seq` to [records], appends them and returns the lines written. Never throws. */
+    /**
+     * Assigns `seq` to [records], appends those [toDisk] marks (all when null; production's breadcrumbs stay in memory)
+     * and returns every record with its `seq`. Never throws.
+     */
     @Synchronized
-    fun append(records: List<LogRecord>): List<String> {
+    fun append(records: List<LogRecord>, toDisk: List<Boolean>? = null): List<LogRecord> {
         if (records.isEmpty()) return emptyList()
         if (nextSeq < 0) nextSeq = lastSeq() + 1
-        val lines = records.map { LogJson.encode(it.copy(seq = nextSeq++)) }
+        val sequenced = records.map { it.copy(seq = nextSeq++) }
+        val lines = sequenced.filterIndexed { i, _ -> toDisk?.getOrNull(i) ?: true }.map { LogJson.encode(it) }
+        if (lines.isEmpty()) return sequenced
         try {
             dir.mkdirs()
             current.appendText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
@@ -35,12 +39,12 @@ class LogStore(private val dir: File, private val maxBytes: Long = DEFAULT_MAX_B
                 previous.delete()
                 if (!current.renameTo(previous)) current.delete()
                 // Queued by the sink for the next write (never re-enters this call).
-                AppLog.trace(LogCategory.LOGGING, LogEvent.RING_TRIMMED, "Log ring buffer trimmed", mapOf("bytes" to dropped))
+                AppLog.trace(LogEvent.LOGGING_RING_TRIMMED, "Log ring buffer trimmed", mapOf("bytes" to dropped))
             }
         } catch (_: IOException) {
-            // The ring buffer is best effort (disk full).
+            // Not logged: the ring buffer is best effort (disk full), and logging here would write to it again.
         }
-        return lines
+        return sequenced
     }
 
     /** Every stored line, oldest first. */
@@ -49,7 +53,7 @@ class LogStore(private val dir: File, private val maxBytes: Long = DEFAULT_MAX_B
         try {
             if (file.exists()) file.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()
         } catch (_: IOException) {
-            emptyList()
+            emptyList() // Not logged: an unreadable ring buffer reads as empty (the viewer and uploads go on).
         }
     }
 
@@ -90,7 +94,7 @@ class LogStore(private val dir: File, private val maxBytes: Long = DEFAULT_MAX_B
             }
         }
     } catch (_: IOException) {
-        null
+        null // Not logged: seq then restarts after the older file's last line.
     }
 
     companion object {

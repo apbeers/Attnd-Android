@@ -165,18 +165,18 @@ class EventRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.NET, "app_status", e, LogLevel.WARNING)
+                AppLog.caught(e, LogCategory.NET, "app_status", LogLevel.WARNING)
                 null
             }
         } ?: return
         AppLog.debug(
-            LogCategory.NET, LogEvent.APP_STATUS, "app-status: ${status.update ?: "none"}",
+            LogEvent.NET_APP_STATUS, "app-status: ${status.update ?: "none"}",
             mapOf("status" to (status.update ?: "none"), "ms" to (System.nanoTime() - started) / 1_000_000),
         )
         val update = ApiMapper.appUpdate(status)
         if (update != _appUpdate.value) {
             AppLog.notice(
-                LogCategory.LIFECYCLE, LogEvent.UPDATE_PROMPT, "Update: ${update.level.name.lowercase()}",
+                LogEvent.LIFECYCLE_UPDATE_PROMPT, "Update: ${update.level.name.lowercase()}",
                 mapOf("update" to update.level.name.lowercase(), "latest_version" to update.latestVersion),
             )
         }
@@ -198,7 +198,7 @@ class EventRepository(
         val cached = readCache()?.takeIf { it.event.id == eventId }
         if (cached != null) {
             AppLog.info(
-                LogCategory.STORAGE, LogEvent.BUNDLE_RESTORED, "Saved bundle restored",
+                LogEvent.STORAGE_BUNDLE_RESTORED, "Saved bundle restored",
                 mapOf(
                     "bytes" to cacheFile.length(), "ms" to (System.nanoTime() - started) / 1_000_000, "content_version" to cached.contentVersion,
                     "age_s" to prefs.lastSyncedAt?.let { (System.currentTimeMillis() - it) / 1000 },
@@ -230,7 +230,7 @@ class EventRepository(
         prefs.pendingLeaves = prefs.pendingLeaves - event.id
         if (previous != null && previous != event.id) {
             usage?.flushNow()
-            AppLog.notice(LogCategory.LIFECYCLE, LogEvent.EVENT_LEFT, "Left event $previous for another", mapOf("event_id" to previous, "reason" to "switch"))
+            AppLog.notice(LogEvent.LIFECYCLE_EVENT_LEFT, "Left event $previous for another", mapOf("event_id" to previous, "reason" to "switch"))
             // Leave the old event gracefully: queued and sent once the new one is joined (later
             // when offline); a failure never blocks joining the new one.
             prefs.pendingLeaves = prefs.pendingLeaves + previous
@@ -248,14 +248,14 @@ class EventRepository(
         if (preview != _previewEventId.value) {
             setPreviewEvent(preview)
             if (preview == event.id) {
-                AppLog.notice(LogCategory.LIFECYCLE, LogEvent.EVENT_JOINED, "Joined as the organizer's preview phone", mapOf("event_id" to event.id, "via" to "preview"))
+                AppLog.notice(LogEvent.LIFECYCLE_EVENT_JOINED, "Joined as the organizer's preview phone", mapOf("event_id" to event.id, "via" to "preview"))
             }
         } else if (previewToken != null && answer.preview != true) {
-            AppLog.info(LogCategory.LIFECYCLE, LogEvent.EVENT_JOINED, "Preview link joined as an attendee", mapOf("event_id" to event.id, "via" to "preview_refused"))
+            AppLog.info(LogEvent.LIFECYCLE_EVENT_JOINED, "Preview link joined as an attendee", mapOf("event_id" to event.id, "via" to "preview_refused"))
         }
         prefs.eventCode = event.eventCode
         AppLog.notice(
-            LogCategory.LIFECYCLE, LogEvent.EVENT_JOINED, "Joined event ${event.id}",
+            LogEvent.LIFECYCLE_EVENT_JOINED, "Joined event ${event.id}",
             mapOf("event_id" to event.id, "via" to via),
         )
         refresh(source = "join")
@@ -271,7 +271,7 @@ class EventRepository(
         withContext(io) {
             val eventId = prefs.eventId
             if (eventId != null) usage?.flushNow()
-            if (eventId != null) AppLog.notice(LogCategory.LIFECYCLE, LogEvent.EVENT_LEFT, "Left event $eventId", mapOf("event_id" to eventId, "reason" to "user"))
+            if (eventId != null) AppLog.notice(LogEvent.LIFECYCLE_EVENT_LEFT, "Left event $eventId", mapOf("event_id" to eventId, "reason" to "user"))
             if (eventId != null) prefs.pendingLeaves = prefs.pendingLeaves + eventId
             clearLocal()
             sendPendingLeaves()
@@ -294,7 +294,7 @@ class EventRepository(
                     if (outcome.isSuccess || code == 404 || code == 400) {
                         prefs.pendingLeaves = prefs.pendingLeaves - eventId
                     } else {
-                        outcome.exceptionOrNull()?.let { AppLog.caught(LogCategory.NET, "leave", it, LogLevel.NOTICE, mapOf("pending" to prefs.pendingLeaves.size)) }
+                        outcome.exceptionOrNull()?.let { AppLog.caught(it, LogCategory.NET, "leave", LogLevel.NOTICE, mapOf("pending" to prefs.pendingLeaves.size)) }
                         break
                     }
                 }
@@ -336,10 +336,10 @@ class EventRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                AppLog.caught(LogCategory.NET, "bundle.refresh", e, LogLevel.WARNING, mapOf("silent" to silent))
+                AppLog.caught(e, LogCategory.NET, "bundle.refresh", LogLevel.WARNING, mapOf("silent" to silent))
                 fail("Can't reach Attnd right now. Showing saved content.", failuresBeforeError, offline = true)
             } catch (e: Exception) {
-                AppLog.caught(LogCategory.NET, "bundle.refresh", e, fields = mapOf("silent" to silent))
+                AppLog.caught(e, LogCategory.NET, "bundle.refresh", fields = mapOf("silent" to silent))
                 fail("Couldn't refresh (${e.javaClass.simpleName}).", failuresBeforeError)
             } finally {
                 if (!silent) _sync.update { it.copy(isRefreshing = false) }
@@ -364,14 +364,14 @@ class EventRepository(
         val shown = _bundle.value?.contentVersion
         if (!LiveUpdates.shouldRefreshForPush(pushVersion, shown)) {
             AppLog.info(
-                LogCategory.PUSH, LogEvent.PUSH_HANDLED, "content_updated $pushVersion: already at $shown",
+                LogEvent.PUSH_HANDLED, "content_updated $pushVersion: already at $shown",
                 mapOf("type" to "content_updated", "action" to "skipped_not_newer", "ms" to (System.nanoTime() - started) / 1_000_000),
             )
             return null
         }
         val wait = LiveUpdates.pushRefreshDelayMs(jitterMs)
         AppLog.info(
-            LogCategory.BACKGROUND, LogEvent.REFRESH_STARTED, "Refreshing for content_updated $pushVersion in $wait ms",
+            LogEvent.BACKGROUND_REFRESH_STARTED, "Refreshing for content_updated $pushVersion in $wait ms",
             mapOf("task" to "bundle", "reason" to "silent_push"),
         )
         delay(wait)
@@ -383,15 +383,15 @@ class EventRepository(
         }
         val ms = (System.nanoTime() - started) / 1_000_000
         if (result is RefreshResult.Failed) {
-            AppLog.warning(LogCategory.BACKGROUND, LogEvent.REFRESH_FAILED, "content_updated refresh failed", mapOf("task" to "bundle", "ms" to ms, "error" to result.label))
+            AppLog.warning(LogEvent.BACKGROUND_REFRESH_FAILED, "content_updated refresh failed", mapOf("task" to "bundle", "ms" to ms, "error" to result.label))
         } else {
             AppLog.info(
-                LogCategory.BACKGROUND, LogEvent.REFRESH_FINISHED, "content_updated refresh: ${result.label}",
+                LogEvent.BACKGROUND_REFRESH_FINISHED, "content_updated refresh: ${result.label}",
                 mapOf("task" to "bundle", "ms" to ms, "result" to if (result == RefreshResult.Updated) "new_data" else "no_data"),
             )
         }
         AppLog.info(
-            LogCategory.PUSH, LogEvent.PUSH_HANDLED, "content_updated $pushVersion handled",
+            LogEvent.PUSH_HANDLED, "content_updated $pushVersion handled",
             mapOf("type" to "content_updated", "action" to "refreshed", "ms" to ms, "delay_ms" to wait),
         )
         return result
@@ -420,8 +420,7 @@ class EventRepository(
         val ok = outcome.isSuccess
         val error = outcome.exceptionOrNull()
         AppLog.log(
-            if (ok) LogLevel.INFO else LogLevel.WARNING,
-            LogCategory.NET, LogEvent.DEVICE_REGISTERED, if (ok) "Device registered" else "Device registration failed",
+            if (ok) LogLevel.INFO else LogLevel.WARNING, LogEvent.NET_DEVICE_REGISTERED, if (ok) "Device registered" else "Device registration failed",
             mapOf(
                 "status" to if (ok) 200 else (error as? ApiException)?.code ?: 0,
                 "has_push_token" to (token != null), "subscribed" to prefs.notificationsEnabled,
@@ -439,7 +438,7 @@ class EventRepository(
 
     suspend fun onPushTokenChanged(token: String) {
         if (token.isBlank()) return
-        AppLog.info(LogCategory.PUSH, LogEvent.PUSH_TOKEN, "New push token", mapOf("kind" to "fcm", "changed" to (token != prefs.pushToken), "length" to token.length))
+        AppLog.info(LogEvent.PUSH_TOKEN, "New push token", mapOf("kind" to "fcm", "changed" to (token != prefs.pushToken), "length" to token.length))
         prefs.pushToken = token
         registerDevice()
     }
@@ -461,7 +460,7 @@ class EventRepository(
     /** The server says this is no longer [eventId]'s preview phone (`preview: false`): back to the normal polling. */
     fun endPreview(eventId: Int) {
         if (_previewEventId.value != eventId) return
-        AppLog.notice(LogCategory.LIFECYCLE, LogEvent.EVENT_JOINED, "No longer the preview phone", mapOf("event_id" to eventId, "via" to "preview_ended"))
+        AppLog.notice(LogEvent.LIFECYCLE_EVENT_JOINED, "No longer the preview phone", mapOf("event_id" to eventId, "via" to "preview_ended"))
         setPreviewEvent(null)
     }
 
@@ -484,7 +483,7 @@ class EventRepository(
         return when {
             response.code == 304 -> {
                 AppLog.debug(
-                    LogCategory.NET, LogEvent.BUNDLE_NOT_MODIFIED, "Bundle unchanged",
+                    LogEvent.NET_BUNDLE_NOT_MODIFIED, "Bundle unchanged",
                     mapOf("content_version" to _bundle.value?.contentVersion, "source" to source),
                 )
                 markSynced(eventId)
@@ -505,7 +504,7 @@ class EventRepository(
                         val previousVersion = _bundle.value?.contentVersion
                         AppLog.section("bundle_apply") { _bundle.value = parsed }
                         AppLog.info(
-                            LogCategory.NET, LogEvent.BUNDLE_APPLIED, "Bundle ${parsed.contentVersion} applied",
+                            LogEvent.NET_BUNDLE_APPLIED, "Bundle ${parsed.contentVersion} applied",
                             mapOf(
                                 "content_version" to parsed.contentVersion, "previous_version" to previousVersion, "source" to source,
                                 "locations" to parsed.locations.size, "items" to parsed.schedule.size, "notifications" to parsed.notifications.size,
@@ -518,7 +517,7 @@ class EventRepository(
                 }
             }
             response.code == 404 -> {
-                AppLog.notice(LogCategory.LIFECYCLE, LogEvent.EVENT_LEFT, "Event $eventId is gone (404)", mapOf("event_id" to eventId, "reason" to "404"))
+                AppLog.notice(LogEvent.LIFECYCLE_EVENT_LEFT, "Event $eventId is gone (404)", mapOf("event_id" to eventId, "reason" to "404"))
                 if (prefs.eventId == eventId) clearLocal()
                 _sync.update { it.copy(error = "This event is no longer available.") }
                 RefreshResult.EventGone
@@ -528,7 +527,7 @@ class EventRepository(
     }
 
     private fun markSynced(eventId: Int) {
-        if (_sync.value.error != null) AppLog.notice(LogCategory.NET, LogEvent.OFFLINE_NOTICE, "Back online", mapOf("shown" to false, "failures" to consecutiveFailures))
+        if (_sync.value.error != null) AppLog.notice(LogEvent.NET_OFFLINE_NOTICE, "Back online", mapOf("shown" to false, "failures" to consecutiveFailures))
         val now = System.currentTimeMillis()
         lastFetch = eventId to now
         prefs.lastSyncedAt = now
@@ -539,7 +538,7 @@ class EventRepository(
     private fun fail(message: String, failuresBeforeError: Int, offline: Boolean = false): RefreshResult {
         consecutiveFailures++
         if (consecutiveFailures >= failuresBeforeError) {
-            if (_sync.value.error == null) AppLog.notice(LogCategory.NET, LogEvent.OFFLINE_NOTICE, "Offline notice shown", mapOf("shown" to true, "failures" to consecutiveFailures))
+            if (_sync.value.error == null) AppLog.notice(LogEvent.NET_OFFLINE_NOTICE, "Offline notice shown", mapOf("shown" to true, "failures" to consecutiveFailures))
             _sync.update { it.copy(error = message, offline = offline) }
         }
         return RefreshResult.Failed(message)
@@ -570,7 +569,7 @@ class EventRepository(
     private fun readCache(): EventBundle? = try {
         if (cacheFile.exists()) ApiMapper.parseBundle(cacheFile.readText()) else null
     } catch (e: IOException) {
-        AppLog.error(LogCategory.STORAGE, LogEvent.BUNDLE_FAILED, "Saved bundle unreadable", mapOf("op" to "restore", "error" to e.javaClass.simpleName))
+        AppLog.error(LogEvent.STORAGE_BUNDLE_FAILED, "Saved bundle unreadable", mapOf("op" to "restore", "error" to e.javaClass.simpleName))
         null
     }
 
@@ -585,12 +584,12 @@ class EventRepository(
                 tmp.delete()
             }
             AppLog.debug(
-                LogCategory.STORAGE, LogEvent.BUNDLE_SAVED, "Bundle saved",
+                LogEvent.STORAGE_BUNDLE_SAVED, "Bundle saved",
                 mapOf("bytes" to json.length, "ms" to (System.nanoTime() - started) / 1_000_000, "content_version" to contentVersion),
             )
         } catch (e: IOException) {
             // Caching is best effort; the in-memory bundle is still current.
-            AppLog.error(LogCategory.STORAGE, LogEvent.BUNDLE_FAILED, "Bundle not saved", mapOf("op" to "save", "error" to e.javaClass.simpleName))
+            AppLog.error(LogEvent.STORAGE_BUNDLE_FAILED, "Bundle not saved", mapOf("op" to "save", "error" to e.javaClass.simpleName))
         }
     }
 
@@ -605,5 +604,5 @@ internal suspend fun <T> runSuspendCatching(block: suspend () -> T): Result<T> =
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
-    Result.failure(e)
+    Result.failure(e) // Not logged: the caller gets the failure in the Result and logs it there.
 }

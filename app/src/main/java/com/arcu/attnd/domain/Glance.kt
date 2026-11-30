@@ -119,7 +119,8 @@ object UnreadUpdates {
             .filter { it.sendTime != null && isUnread(it, lastSeen) }
             .maxWithOrNull(compareBy<EventNotification> { it.sendTime!!.toInstant() }.thenBy { it.id })
             ?.takeIf { it.id != dismissedId }
-            ?.takeIf { !it.sendTime!!.toInstant().isBefore(now.minus(BANNER_WINDOW)) }
+            // Sent less than 24 h ago (exactly 24 h is over, as on iOS).
+            ?.takeIf { now.isBefore(it.sendTime!!.toInstant().plus(BANNER_WINDOW)) }
 
     /** What to store when the tab is seen: now, or the newest update's time if the device clock is behind. */
     fun seenAt(notifications: List<EventNotification>, now: Instant): Instant =

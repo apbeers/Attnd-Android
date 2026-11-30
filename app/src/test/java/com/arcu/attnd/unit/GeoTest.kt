@@ -140,6 +140,15 @@ class GeoTest {
     }
 
     @Test
+    fun wholeNumbersUseTheLocaleGrouping() {
+        // Shared case (iOS `formatted(.number)`): "1,200 km", "1.200 km" in German.
+        assertEquals("1,200 km", metric(1_200_000.0))
+        assertEquals("1,243 mi", imperial(1_243.0 * mile))
+        assertEquals("1.200 km", DistanceFormat.format(1_200_000.0, DistanceUnits.METRIC, Locale.GERMANY))
+        assertEquals("12 km", metric(12_400.0))
+    }
+
+    @Test
     fun direction_textArrowAndAccessibility() {
         val user = GeoPoint(32.75, -97.33)
         // ~0.6 mi to the northeast.

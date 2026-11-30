@@ -32,7 +32,7 @@ import kotlin.math.ceil
  *   (never for a time / reminder change, a restore, the migration or a rejoin).
  * - Migration ([migrate], once per event): hearted items become item entries, hearted places saved
  *   places; an older build's stored plan is absorbed once ([absorb], `source: planner`).
- * - One list (owner, Nov 22, 2026; Attnd-Web `docs/specs/one_list_spec.md`): My schedule is the only
+ * - One list (owner, Nov 22, 2026; Attnd-Web `docs/shared/my-schedule.md`): My schedule is the only
  *   stored list. Each entry knows who added it ([ScheduleEntry.source]: you / planner / assistant /
  *   shared) and why ([ScheduleEntry.reason]). The planner is a function: its plan is diffed against My
  *   schedule into a [ScheduleProposal] ([proposal]: adds and removes with reasons; it only removes its
@@ -319,7 +319,7 @@ class MySchedule(entries: List<ScheduleEntry> = emptyList()) {
     /**
      * One list §2: a plan (the planner's result, an edit's re-solve, a version, a sequence, a shared plan)
      * as edits to My schedule. Adds: its items not in My schedule (with the planner's reason) and its meal
-     * breaks with a place not there at that time. Removes: on the plan's days, entries the planner added
+     * breaks with a place not there at the break's start (a timed place moves to it). Removes: on the plan's days, entries the planner added
      * that the plan no longer has, and anything in [explicit] (the request asked: "drop the BBQ"); never
      * what the person added unasked. Null plan: nothing.
      */
@@ -338,8 +338,8 @@ class MySchedule(entries: List<ScheduleEntry> = emptyList()) {
         val meals = plan.days.flatMap { day -> day.entries.filterIsInstance<MealBreak>() }
         for (meal in meals) {
             val locationId = meal.locationId ?: continue
-            // A place is in My schedule once: a meal at a place that already has a time keeps that time.
-            if (entry(ScheduleEntryKind.PLACE, locationId)?.at != null) continue
+            // A place is in My schedule once: a saved place gets the break's time, a timed one moves to it.
+            if (entry(ScheduleEntryKind.PLACE, locationId)?.at == meal.start) continue
             if (adds.any { it.target == ScheduleTarget.place(locationId) }) continue
             adds += ScheduleProposal.Add(ScheduleTarget.place(locationId), at = meal.start, minutes = mealMinutes(meal), reason = meal.kind.label, meal = meal.kind)
         }
@@ -666,7 +666,7 @@ data class OrganizerChange(val itemId: Int, val name: String, val kind: Kind) {
     }
 }
 
-// ── One list (owner, Nov 22, 2026; Attnd-Web docs/specs/one_list_spec.md) ────
+// ── One list (owner, Nov 22, 2026; Attnd-Web docs/shared/my-schedule.md) ────
 
 /**
  * Edits to My schedule the planner (or an edit, version, swap, sequence, shared plan) proposes:

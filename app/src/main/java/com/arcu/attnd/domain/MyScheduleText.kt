@@ -3,6 +3,7 @@ package com.arcu.attnd.domain
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 /**
@@ -56,6 +57,21 @@ object MyScheduleText {
         OrganizerChange.Kind.Changed -> "${change.name} changed."
         OrganizerChange.Kind.Cancelled -> "${change.name} was cancelled."
     }
+
+    /** The Schedule tab's share sheet (iOS "Share My Schedule"). */
+    const val SHARE_SHEET_TITLE = "Share My Schedule"
+
+    /** The title of a shared My schedule (sheet card and share sheet): "My schedule at Fall Fest". */
+    fun shareTitle(eventName: String): String = "My schedule at $eventName"
+
+    /** The title of a shared day plan: "My schedule for Saturday" (its first day with an item), else "My schedule". */
+    fun planShareTitle(plan: Plan): String =
+        plan.days.firstOrNull { it.items.isNotEmpty() }
+            ?.let { "My schedule for " + it.date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US) } ?: "My schedule"
+
+    /** Under a shared My schedule's title: "5 items, read-only. Friends can use it or merge it with theirs." */
+    fun shareSubtitle(items: Int): String =
+        "${if (items == 1) "1 item" else "$items items"}, read-only. Friends can use it or merge it with theirs."
 
     /** Home's saved places row: "1 saved place" / "3 saved places". */
     fun savedPlaces(count: Int): String = if (count == 1) "1 saved place" else "$count saved places"

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.os.Trace
+import android.util.Log
 import com.arcu.attnd.data.AttestedTokenProvider
 import com.arcu.attnd.data.BlockStoreDeviceId
 import com.arcu.attnd.data.EventRepository
@@ -26,14 +27,15 @@ import com.arcu.attnd.data.log.ExitReporter
 import com.arcu.attnd.data.log.LaunchTiming
 import com.arcu.attnd.data.log.LogStore
 import com.arcu.attnd.data.log.MainThreadWatchdog
-import com.arcu.attnd.data.net.ServerHost
 import com.arcu.attnd.data.log.PerfRecorder
+import com.arcu.attnd.data.net.ServerHost
 import com.arcu.attnd.data.prefs.DevicePrefs
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.DebugMode
 import com.arcu.attnd.domain.DeviceIdentity
 import com.arcu.attnd.domain.DiagnosticsSource
-import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.InAppBanner
+import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.ServerSwitch
@@ -42,7 +44,6 @@ import com.arcu.attnd.live.LiveUpdateController
 import com.arcu.attnd.push.PushNotifications
 import com.arcu.attnd.ui.components.ImageLoader
 import com.arcu.attnd.util.integrity.AttestationManager
-import com.arcu.attnd.domain.InAppBanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,9 +69,23 @@ class AttndApplication : Application() {
         // Before anything builds a URL: the test server picked in Options (dev and debug builds), else the build's.
         ServerHost.install(ServerSwitch.resolve(BuildConfig.ATTND_SERVER, prefs.serverChoice, BuildConfig.DEV))
         // Logging first (spec §2), so everything after it can log: logcat + the ring buffer.
+        LogContext.process = LogContext.Process(
+            env = LogContext.env(BuildConfig.BUILD_TYPE, ServerHost.host),
+            app = BuildConfig.VERSION_NAME,
+            build = BuildConfig.VERSION_CODE.toString(),
+            os = "Android ${Build.VERSION.RELEASE}",
+            model = "${Build.MANUFACTURER} ${Build.MODEL}".take(48),
+        )
+        LogContext.eventId = { prefs.eventId }
+        LogContext.anonId = prefs.anonId()
         val logStore = LogStore(File(filesDir, "logs"))
-        val logSink = AndroidLogSink(this, logStore, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()) { prefs.eventId }
-        AppLog.minLevel = if (BuildConfig.DEV) LogLevel.DEBUG else DebugMode.RELEASE_LEVEL
+        val logSink = AndroidLogSink(this, logStore)
+        // Breadcrumbs start once DiagnosticsController turns production error uploads on.
+        AppLog.setLevels(if (BuildConfig.DEV) LogLevel.DEBUG else DebugMode.RELEASE_LEVEL, breadcrumbs = false)
+        // Debug and dev builds: a record missing one of its event's required fields is flagged in logcat.
+        if (BuildConfig.DEV) {
+            AppLog.onMissingFields = { event, missing -> Log.w("Attnd/logging", "${event.key} is missing required fields $missing") }
+        }
         AppLog.sink = logSink
         Trace.beginSection("app.onCreate")
         val blockStore = BlockStoreDeviceId(this)
@@ -122,7 +137,7 @@ class AttndApplication : Application() {
         super.onTrimMemory(level)
         // Only the levels that mean memory is short (not just "UI hidden").
         if (level >= TRIM_MEMORY_BACKGROUND) {
-            AppLog.warning(LogCategory.LIFECYCLE, LogEvent.MEMORY_WARNING, "Memory is low (trim level $level)", mapOf("level" to level))
+            AppLog.warning(LogEvent.LIFECYCLE_MEMORY_WARNING, "Memory is low (trim level $level)", mapOf("level" to level))
         }
     }
 }
@@ -153,6 +168,7 @@ class AppGraph(context: Context, val prefs: DevicePrefs, logStore: LogStore, val
     val diagnostics = DiagnosticsController(
         appContext, BuildConfig.DEV, BuildConfig.UPLOAD_LOGS, logStore, logSink, appScope, diagnosticsSource,
         send = { api.uploadDiagnostics("diagnostics/logs/", it) },
+        anonId = { prefs.anonId() },
     )
 
     /** Crash / ANR / low-memory exits, reported anonymously at the next launch. */

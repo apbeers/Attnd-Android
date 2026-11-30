@@ -69,7 +69,7 @@ fun EventWebsiteButton(url: String, modifier: Modifier = Modifier) {
             try {
                 context.startActivity(intent)
             } catch (e: ActivityNotFoundException) {
-                AppLog.caught(LogCategory.UI, "event_website", e)
+                AppLog.caught(e, LogCategory.UI, "event_website")
             }
         },
         modifier = modifier,

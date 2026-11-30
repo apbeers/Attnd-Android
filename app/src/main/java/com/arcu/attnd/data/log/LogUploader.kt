@@ -4,7 +4,7 @@ import com.arcu.attnd.data.net.HttpResponse
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.DebugSession
 import com.arcu.attnd.domain.DiagnosticsSource
-import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogJson
 import com.arcu.attnd.domain.LogLevel
@@ -115,14 +115,16 @@ class LogUploader(
         if (pending.isEmpty()) return interval()
         val seqOf = pending.associate { (seq, line) -> line to seq }
         for (batch in LogUpload.batches(pending.map { it.second })) {
-            val compressed = gzip(LogUpload.body(current.code, reason, source, batch))
+            val compressed = gzip(
+                LogUpload.body(reason, current.code, LogContext.anonId, LogContext.sessionId, LogContext.process.env, source, batch),
+            )
             val response = try {
                 send(compressed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastResult = "Upload failed (${e.javaClass.simpleName})"
-                AppLog.warning(LogCategory.LOGGING, LogEvent.UPLOAD_FAILED, "Log upload failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "entries" to batch.size))
+                AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Log upload failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "entries" to batch.size))
                 notBeforeMs = clock() + LogUpload.BACKOFF_MS
                 return LogUpload.BACKOFF_MS
             }
@@ -131,30 +133,31 @@ class LogUploader(
                     // Accepted, or a batch the server will never take: don't send it again.
                     seqOf[batch.last()]?.let { cursors.set(current.code, it) }
                     lastResult = if (response.isSuccessful) "Uploaded ${batch.size} lines" else "Server refused a batch (${response.code})"
-                    AppLog.log(
-                        if (response.isSuccessful) LogLevel.DEBUG else LogLevel.WARNING,
-                        LogCategory.LOGGING, if (response.isSuccessful) LogEvent.UPLOAD else LogEvent.UPLOAD_FAILED,
-                        "Log upload: ${batch.size} lines, ${response.code}",
-                        if (response.isSuccessful) {
-                            mapOf("entries" to batch.size, "bytes" to compressed.size, "status" to response.code)
-                        } else {
-                            mapOf("error" to "refused", "status" to response.code, "entries" to batch.size)
-                        },
-                    )
+                    if (response.isSuccessful) {
+                        AppLog.debug(
+                            LogEvent.LOGGING_UPLOAD, "Log upload: ${batch.size} lines, ${response.code}",
+                            "entries" to batch.size, "bytes" to compressed.size, "status" to response.code,
+                        )
+                    } else {
+                        AppLog.warning(
+                            LogEvent.LOGGING_UPLOAD_FAILED, "Log upload refused: ${batch.size} lines, ${response.code}",
+                            "error" to "refused", "status" to response.code, "entries" to batch.size,
+                        )
+                    }
                 }
                 response.code == 429 || response.code == 503 -> {
                     val wait = LogUpload.retryAfterMs(response.header("Retry-After"), Instant.ofEpochMilli(clock()))
                     notBeforeMs = clock() + wait
                     lastResult = "Server busy; retrying in ${wait / 1000} s"
                     AppLog.debug(
-                        LogCategory.LOGGING, LogEvent.UPLOAD, "Log upload deferred ${wait / 1000} s",
+                        LogEvent.LOGGING_UPLOAD, "Log upload deferred ${wait / 1000} s",
                         mapOf("entries" to batch.size, "bytes" to compressed.size, "status" to response.code, "retry_after_s" to wait / 1000),
                     )
                     return wait
                 }
                 else -> {
                     lastResult = "Upload failed (${response.code})"
-                    AppLog.warning(LogCategory.LOGGING, LogEvent.UPLOAD_FAILED, "Log upload failed (${response.code})", mapOf("error" to "http", "status" to response.code, "entries" to batch.size))
+                    AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Log upload failed (${response.code})", mapOf("error" to "http", "status" to response.code, "entries" to batch.size))
                     notBeforeMs = clock() + LogUpload.BACKOFF_MS
                     return LogUpload.BACKOFF_MS
                 }

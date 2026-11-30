@@ -1,0 +1,26 @@
+---
+kind: decision
+summary: Dated owner decisions behind how the Android app works, one line each, linked to the doc that describes the result.
+read-when: you wonder why something is the way it is, or record a new decision
+owns:
+---
+
+# Decisions (Android)
+
+One line per decision: date · the doc it changed · what was decided (and why, when given). The docs say how things
+work now; this log says when and why it became so. Platform-wide decisions are in `../Attnd-Web/docs/decisions.md`;
+iOS-led ones in `../Attnd-iOS/docs/decisions.md`.
+
+- 2026-11-14 · [Foldables](features/foldables.md) · The app is for phones and foldables only: tablets are excluded in Play Console's device catalog, because manifest settings can't exclude them without also excluding unfolded foldables.
+- 2026-11-15 · [Building, testing, CI](ci-and-store.md) · CI runs only when started by hand and only when the owner asks for an Android build, to save private-repo minutes; the integration matrix also needs `CI_FULL=true`.
+- 2026-11-19 · [Assistant](features/assistant.md) · Following iOS: no Add to Calendar (`add_to_calendar` is never available), and the home-screen widget, AppFunctions and dynamic shortcuts are removed.
+- 2026-11-22 · [Parity plan](ios-parity-plan.md) · Android follows iOS's choices, removals included, wherever Android can do what iOS does, and leaves out what it can't match (such as the App Clip) without building a substitute.
+- 2026-11-22 · [Parity plan: what is left out](ios-parity-plan-foldables.md) · Following iOS, Android drops the My plan and Explore tabs, the home-screen widget, AppFunctions and shortcuts, Add to calendar, the venue geofence, "Ask about this", the Demo pill and the Live Update's Heart action.
+- 2026-11-22 · [Parity plan: what is left out](ios-parity-plan-foldables.md) · The Ask Attnd button shows when Gemini Nano is available, downloadable or downloading, the model downloads only after the person taps Download (no silent background download), and the planner and "Plan your day" stay hidden until it is available.
+- 2026-11-25 · [Building, testing, CI](ci-and-store.md) · `play_publish.py` never sends `changesNotSentForReview`, because Play refuses that parameter for this app ("Changes are sent for review automatically").
+- 2026-11-27 · [Stack](stack.md) · No `enableEdgeToEdge()` and no `core-splashscreen`, because Play's pre-launch report flagged the deprecated window APIs those libraries call.
+- 2026-11-27 · [Stack](stack.md) · minSdk is 33 (Android 13, was 36), and lint's `NewApi` / `InlinedApi` are errors so anything newer needs a version check.
+- 2026-11-27 · [Stack](stack.md) · The build moves to the latest toolchain (Gradle 9.9.3, AGP 9.5.3, Kotlin 2.4.21, JDK 21) and compileSdk 37.2.
+- 2026-11-27 · [Foldables](features/foldables.md) · Every two-pane screen uses one container, `PanePair`, built on Material3 adaptive's `SupportingPaneScaffold`.
+- 2026-11-28 · [Building, testing, CI](ci-and-store.md) · Managed publishing is off, so changes Google approves go live on their own, because with it on they wait for a Publish button the API can't press.
+- 2026-11-29 · [Screens](features/screens.md) · The status pills take their height except over the map, urgent dismissals share one set with the Live Update, and urgent pushes while the app is open show the red in-app banner with a silent notification, to match iOS.

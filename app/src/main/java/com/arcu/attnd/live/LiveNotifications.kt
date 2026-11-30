@@ -1,6 +1,5 @@
 package com.arcu.attnd.live
 
-import com.arcu.attnd.domain.LiveTheme
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,13 +8,13 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.arcu.attnd.R
 import com.arcu.attnd.OpenIntents
+import com.arcu.attnd.R
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.LiveMode
 import com.arcu.attnd.domain.LiveState
-import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LiveTheme
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.OpenRequest
 import com.arcu.attnd.domain.OpenTarget
@@ -175,17 +174,18 @@ object LiveNotifications {
             .build()
         NotificationManagerCompat.from(context).notify(REMINDER_ID_BASE + key, notification)
         // A timed place's reminder logs item_id 0 (LOG_EVENTS.md lists item_id only).
-        AppLog.info(LogCategory.LIVE, LogEvent.LIVE_REMINDER_SHOWN, "Reminder shown", mapOf("item_id" to key.coerceAtLeast(0)))
+        AppLog.info(LogEvent.LIVE_REMINDER_SHOWN, "Reminder shown", mapOf("item_id" to key.coerceAtLeast(0)))
     }
 
     /**
      * API-011: an urgent announcement on the high-importance urgent channel, whenever POST_NOTIFICATIONS
-     * is granted, whatever the in-app opt-in. Tapping opens Updates at that notification.
+     * is granted, whatever the in-app opt-in. Tapping opens Updates at that notification. [silent]: the app is open
+     * and shows its own urgent banner.
      */
     @SuppressLint("MissingPermission") // checked by PushNotifications.hasPermission()
-    fun showUrgent(context: Context, notificationId: Int?, title: String, body: String) {
+    fun showUrgent(context: Context, notificationId: Int?, title: String, body: String, silent: Boolean = false) {
         if (!PushNotifications.hasPermission(context)) {
-            AppLog.warning(LogCategory.PUSH, LogEvent.PUSH_DROPPED, "Urgent notification not shown: no permission", mapOf("type" to "notification", "reason" to "no_permission"))
+            AppLog.warning(LogEvent.PUSH_DROPPED, "Urgent notification not shown: no permission", mapOf("type" to "notification", "reason" to "no_permission"))
             return
         }
         val localId = notificationId ?: (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
@@ -202,6 +202,8 @@ object LiveNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setTimeoutAfter(URGENT_TIMEOUT_MS)
+            // The app is open and shows its own urgent banner: the shade keeps it, no heads-up or sound.
+            .setSilent(silent)
             .setContentIntent(tap)
             .build()
         NotificationManagerCompat.from(context).notify(localId, notification)

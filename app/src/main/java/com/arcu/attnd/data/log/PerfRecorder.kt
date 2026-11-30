@@ -3,7 +3,6 @@ package com.arcu.attnd.data.log
 import com.arcu.attnd.data.UsageReporter
 import com.arcu.attnd.data.api.ApiCall
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PerfMetric
 import java.time.Instant
@@ -29,7 +28,7 @@ class PerfRecorder(
 
     fun record(name: String, detail: String?) {
         if (suspended) return
-        AppLog.debug(LogCategory.PERF, LogEvent.PERF_METRIC, "$name $detail", mapOf("name" to name, "bucket" to detail))
+        AppLog.debug(LogEvent.PERF_METRIC, "$name $detail", mapOf("name" to name, "bucket" to detail))
         val id = eventId()
         if (id != null) {
             usage.track(id, name, detail)
@@ -60,6 +59,8 @@ class PerfRecorder(
             call.isBundle && call.status == 304 -> record(PerfMetric.BUNDLE_304, PerfMetric.fetchBucket(call.ms))
             call.isBundle && call.status in 200..299 -> record(PerfMetric.BUNDLE_FETCH, PerfMetric.fetchBucket(call.ms))
         }
+        // The first 401 is the token expiring: it is re-attested and retried, not counted (as iOS).
+        if (call.status == 401 && call.attempt == 1) return
         PerfMetric.apiErrorDetail(call.status, call.timedOut, offline && call.status == null)
             ?.let { record(PerfMetric.API_ERROR, it) }
     }

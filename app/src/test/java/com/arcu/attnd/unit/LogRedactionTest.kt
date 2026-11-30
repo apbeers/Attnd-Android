@@ -1,6 +1,10 @@
 package com.arcu.attnd.unit
 
+import com.arcu.attnd.domain.LogCatalogue
 import com.arcu.attnd.domain.Redact
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,6 +24,14 @@ class LogRedactionTest {
         assertEquals("/devices/{id}", Redact.path("/devices/3f2a9c1b-1d2e-4f5a-8b6c-7d8e9f0a1b2c#x"))
         assertEquals("/images/{id}", Redact.path("https://cdn.example/images/a8f3e9b2c4d1e0f7a6b5"))
         assertEquals("/", Redact.path("https://attnd.app"))
+    }
+
+    @Test
+    fun apiPath_isRelativeToTheApiRoot_asIos() {
+        assertEquals("events/{id}/bundle/", Redact.apiPath("https://attnd.app/api/v2/events/5/bundle/?x=1"))
+        assertEquals("events/nearby/", Redact.apiPath("https://attnd.app/api/v2/events/nearby/?lat=41.88&lng=-87.63"))
+        assertEquals("diagnostics/logs/", Redact.apiPath("https://attnd.app/api/v2/diagnostics/logs/"))
+        assertEquals("/api/app-status/", Redact.apiPath("https://attnd.app/api/app-status/?platform=android"))
     }
 
     @Test
@@ -50,7 +62,9 @@ class LogRedactionTest {
 
     @Test
     fun message_isCut() {
-        assertTrue(Redact.message("a ".repeat(2_000)).length <= 1_001)
+        // 2,000 characters, as iOS (+ the ellipsis); a string field 500.
+        assertTrue(Redact.message("a ".repeat(2_000)).length <= 2_001)
+        assertEquals(500, (Redact.fields(mapOf("note" to "b ".repeat(450)))["note"] as String).length)
     }
 
     @Test
@@ -71,10 +85,43 @@ class LogRedactionTest {
         assertTrue(Redact.isSensitiveKey("live_activity_token"))
     }
 
+    /** The same cases as iOS `LogCatalogueTests.testSensitiveKeys` (word-wise, as the server's `records._sensitive`). */
+    @Test
+    fun sensitiveKeys_sharedCases() {
+        for (key in listOf("push_token", "pushToken", "device_id", "deviceId", "support_code", "email", "api_key", "jwt", "authorization")) {
+            assertTrue(key, Redact.isSensitiveKey(key, allowText = true))
+        }
+        assertTrue(Redact.isSensitiveKey("query", allowText = false))
+        assertTrue(Redact.isSensitiveKey("text", allowText = false))
+        assertFalse(Redact.isSensitiveKey("query", allowText = true))
+        for (key in listOf("query_len", "token_count", "tokens_in", "status", "req_id", "path", "has_push_token", "has_live_activity_token")) {
+            assertFalse(key, Redact.isSensitiveKey(key, allowText = false))
+        }
+        assertEquals(listOf("push", "token"), Redact.words("pushToken"))
+        assertEquals(mapOf("query_len" to 5), Redact.fields(mapOf("query" to "tacos", "query_len" to 5), allowText = false))
+    }
+
     @Test
     fun coordinate_roundedToOneHundredth() {
         assertEquals(41.88, Redact.coordinate(41.878114), 0.0)
         assertEquals(-87.63, Redact.coordinate(-87.629798), 0.0)
         assertEquals(0.01, Redact.coordinate(0.005), 0.0)
+    }
+
+    @Test
+    fun hasFlags_areKept_otherTokenKeysDropped() {
+        val out = Redact.fields(
+            mapOf("has_push_token" to true, "has_live_activity_token" to false, "push_token" to "abc", "has_token" to "abc", "token_len" to 3),
+        )
+        assertEquals(mapOf("has_push_token" to true, "has_live_activity_token" to false, "token_len" to 3), out)
+    }
+
+    @Test
+    fun redactionFollowsTheCatalogue() {
+        val redaction = LogCatalogueTest.catalogue()["redaction"]!!.jsonObject
+        assertEquals(redaction["flag_prefixes"]!!.jsonArray.map { it.jsonPrimitive.content }, Redact.FLAG_PREFIXES)
+        // Every key the catalogue calls sensitive is dropped here too (the catalogue's list, as iOS and the server).
+        redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.forEach { assertTrue(it, Redact.isSensitiveKey(it)) }
+        assertEquals(LogCatalogue.SENSITIVE_KEYS.toSet(), redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
     }
 }

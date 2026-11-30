@@ -14,7 +14,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.arcu.attnd.data.log.LaunchTiming
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.JoinLinks
-import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.ScreenshotRequest
 import com.arcu.attnd.push.PushNotifications
@@ -77,7 +76,7 @@ class MainActivity : ComponentActivity() {
             val now = SystemClock.elapsedRealtime()
             foregroundedAt = now
             AppLog.info(
-                LogCategory.LIFECYCLE, LogEvent.FOREGROUND, "App in the foreground",
+                LogEvent.LIFECYCLE_FOREGROUND, "App in the foreground",
                 mapOf("since_bg_s" to (if (backgroundedAt > 0) (now - backgroundedAt) / 1000 else null)),
             )
         }
@@ -90,7 +89,7 @@ class MainActivity : ComponentActivity() {
             val now = SystemClock.elapsedRealtime()
             backgroundedAt = now
             AppLog.info(
-                LogCategory.LIFECYCLE, LogEvent.BACKGROUND, "App in the background",
+                LogEvent.LIFECYCLE_BACKGROUND, "App in the background",
                 mapOf("fg_s" to (if (foregroundedAt > 0) (now - foregroundedAt) / 1000 else null)),
             )
             viewModel.onAppBackground()
@@ -125,7 +124,7 @@ class MainActivity : ComponentActivity() {
         }
         if (PushNotifications.opensNotifications(intent)) {
             AppLog.info(
-                LogCategory.PUSH, LogEvent.PUSH_OPENED, "Notification opened",
+                LogEvent.PUSH_OPENED, "Notification opened",
                 mapOf("type" to "notification", "notification_id" to PushNotifications.notificationId(intent)),
             )
             viewModel.openNotifications(PushNotifications.notificationId(intent))
@@ -134,7 +133,7 @@ class MainActivity : ComponentActivity() {
         // Internal open links (Live Update and reminder taps): attnd-open://<event>/<target>
         OpenIntents.parse(intent)?.let {
             AppLog.info(
-                LogCategory.LIFECYCLE, LogEvent.DEEP_LINK, "Opened by an internal link",
+                LogEvent.LIFECYCLE_DEEP_LINK, "Opened by an internal link",
                 mapOf("kind" to "open", "target" to it.target.javaClass.simpleName.lowercase()),
             )
             viewModel.open(it)
@@ -143,12 +142,12 @@ class MainActivity : ComponentActivity() {
         // App Links: https://attnd.app/join/<code>/ and shared plans https://attnd.app/p/<code>/<payload> (API-015)
         if (intent.action == Intent.ACTION_VIEW) {
             JoinLinks.parseShareLink(intent.dataString)?.let {
-                AppLog.info(LogCategory.LIFECYCLE, LogEvent.DEEP_LINK, "Opened by a shared plan link", mapOf("kind" to "share", "target" to "/p/{id}/{payload}"))
+                AppLog.info(LogEvent.LIFECYCLE_DEEP_LINK, "Opened by a shared plan link", mapOf("kind" to "share", "target" to "/p/{id}/{payload}"))
                 viewModel.openShareLink(it)
                 return
             }
             JoinLinks.parseJoinCode(intent.dataString)?.let {
-                AppLog.info(LogCategory.LIFECYCLE, LogEvent.DEEP_LINK, "Opened by a join link", mapOf("kind" to "join", "target" to "/join/{id}/"))
+                AppLog.info(LogEvent.LIFECYCLE_DEEP_LINK, "Opened by a join link", mapOf("kind" to "join", "target" to "/join/{id}/"))
                 // The whole link: a "Preview on my phone" link's ?preview= token goes with the join (API-026).
                 viewModel.joinByCode(intent.dataString.orEmpty())
             }
