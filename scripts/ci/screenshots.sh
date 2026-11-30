@@ -10,8 +10,9 @@
 # (the app joins DEMO through the normal lookup/join path and shows that screen), waits, and saves
 # build/screenshots/raw/<screen>.png. compose_screenshots.py turns those into listing images.
 # Special screens: `assistant` (Ask Attnd with two turns answered by the rules; checked by its title)
-# and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted the notification shade
-# is opened over the app and captured, then closed).
+# and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted, every other notification
+# is snoozed, the notification shade is opened over the app and captured with its UI dump as
+# <screen>.xml, then closed; compose_screenshots.py keeps only the status bar and the Live Update card).
 #
 # Env (all optional):
 #   SYSTEM_IMAGE     default system-images;android-37.0;google_apis;x86_64 (targetSdk 37; stable
@@ -192,6 +193,18 @@ live_posted() {
   "$ADB" shell dumpsys notification --noredact 2> /dev/null | grep -qF "|$PACKAGE|$LIVE_NOTIFICATION_ID|"
 }
 
+# Snoozes every notification that isn't the app's (the emulator's "keyboard configured" / "serial
+# console" notices), so the shade shows the Live Update alone.
+hide_other_notifications() {
+  local key
+  for key in $("$ADB" shell cmd notification list 2> /dev/null | tr -d '\r'); do
+    case "$key" in
+      *"|$PACKAGE|"*) ;;
+      *) "$ADB" shell cmd notification snooze --for 3600000 "$key" > /dev/null 2>&1 || echo "  could not snooze $key" >&2 ;;
+    esac
+  done
+}
+
 capture() {
   local screen=$1
   sh_adb cmd statusbar collapse  # a shade left open by a failed `live` attempt
@@ -234,10 +247,12 @@ capture() {
       sleep 2
       waited=$((waited + 2))
     done
+    hide_other_notifications
     sh_adb cmd statusbar expand-notifications
     sleep 4  # the shade's animation (animations are off) and the notification's progress drawing
     demo clock -e hhmm 0941
     "$ADB" exec-out screencap -p > "$OUT/$screen.png"
+    ui_dump > "$OUT/$screen.xml"  # where the Live Update card is (compose_screenshots.py crops to it)
     sh_adb cmd statusbar collapse
     echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes, notification shade)"
     return 0

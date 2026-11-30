@@ -10,12 +10,15 @@ Writes, for play_publish.py --listing:
     <out>/icon/icon.png                      512×512 32-bit: the launcher logo on the brand purple
 
 Captions come from captions.txt (`screen=caption`, one per line, in listing order); each needs
-<raw>/<screen>.png. Requires Pillow.
+<raw>/<screen>.png. A notification shade capture (`live`) comes with <raw>/<screen>.xml, its UI dump:
+only the status bar and the topmost notification card (the Live Update) are kept, on the shade's own
+background blurred smooth (no Quick Settings tiles, other notifications or Clear all). Requires Pillow.
 """
 
 import argparse
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -151,6 +154,49 @@ def draw_centered_lines(draw, lines, fnt, center_x, top, line_gap, fill):
     for i, line in enumerate(lines):
         draw.text((center_x, top + i * (line_height + line_gap)), line, font=fnt, fill=fill, anchor='ma')
     return len(lines) * line_height + (len(lines) - 1) * line_gap
+
+
+NOTIFICATION_ROW = re.compile(r'expandableNotificationRow|notification_row|NotificationRow', re.IGNORECASE)
+BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+
+
+def notification_card(ui_xml):
+    """The topmost notification row's (x0, y0, x1, y1) in a SystemUI dump, or None."""
+    try:
+        root = ET.fromstring(Path(ui_xml).read_text(encoding='utf-8', errors='replace'))
+    except (OSError, ET.ParseError) as error:
+        print(f'warning: {ui_xml}: {error}', file=sys.stderr)
+        return None
+    rows = []
+    for node in root.iter('node'):
+        match = BOUNDS.fullmatch(node.get('bounds', ''))
+        if match and NOTIFICATION_ROW.search(node.get('resource-id', '') + ' ' + node.get('class', '')):
+            x0, y0, x1, y1 = map(int, match.groups())
+            if x1 - x0 > 100 and y1 - y0 > 100:
+                rows.append((y0, (x0, y0, x1, y1)))
+    return min(rows)[1] if rows else None
+
+
+def shade_only(raw, card):
+    """The shade with only its status bar and [card]: the rest is the shade's background, blurred and flattened."""
+    raw = raw.convert('RGB')
+    width, height = raw.size
+    average = raw.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    background = Image.blend(raw.filter(ImageFilter.GaussianBlur(width // 12)), Image.new('RGB', raw.size, average), 0.65)
+    # The status bar (the demo clock, Wi-Fi, battery), faded into the background.
+    status = round(height * 0.035)
+    fade = round(height * 0.01)
+    strip = Image.new('L', (width, status + fade), 255)
+    ImageDraw.Draw(strip).rectangle((0, status, width, status + fade), fill=0)
+    for i in range(fade):
+        ImageDraw.Draw(strip).line((0, status + i, width, status + i), fill=255 - round(255 * (i + 1) / fade))
+    background.paste(raw.crop((0, 0, width, status + fade)), (0, 0), strip)
+    # The card, just under the status bar, with its rounded corners.
+    x0, y0, x1, y1 = card
+    piece = raw.crop(card)
+    top = status + round(height * 0.02)
+    background.paste(piece, (x0, top), rounded_mask(piece.size, round(width * 0.05)))
+    return background
 
 
 def phone_screenshot(raw, caption):
@@ -296,6 +342,13 @@ def main():
 
     for index, (screen, caption) in enumerate(captions, 1):
         raw = Image.open(raw_dir / f'{screen}.png')
+        ui = raw_dir / f'{screen}.xml'
+        if ui.exists():
+            card = notification_card(ui)
+            if card is None:
+                print(f'warning: no notification card in {ui}: {screen} shows the whole shade', file=sys.stderr)
+            else:
+                raw = shade_only(raw, card)
         low, high = raw.convert('L').getextrema()
         if high - low < 8:
             sys.exit(f'{raw_dir / f"{screen}.png"} is a single flat colour (the app was not on screen)')

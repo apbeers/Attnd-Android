@@ -125,6 +125,7 @@ import com.arcu.attnd.ui.AssistantUiState
 import com.arcu.attnd.ui.PlanUiState
 import com.arcu.attnd.ui.SearchRequest
 import com.arcu.attnd.ui.components.PanePair
+import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.ComponentHost
 import com.arcu.attnd.ui.components.LocalComponentHost
 import com.arcu.attnd.ui.components.ScreenComponentView
@@ -277,9 +278,11 @@ private fun ChatColumn(
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Follows new lines only while the person is at the bottom (their own send always follows).
+    // Follows new lines only while the person is at the bottom (their own send always follows). The store screenshot
+    // stays at the top, so its first question is on screen with the proposal below it.
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
-    var follow by remember { mutableStateOf(true) }
+    val screenshot = LocalScreenshotMode.current
+    var follow by remember { mutableStateOf(!screenshot) }
     LaunchedEffect(atBottom, list.isScrollInProgress) { if (list.isScrollInProgress) follow = atBottom }
     LaunchedEffect(state.serial, state.stage, state.proposal, state.undoOffer) {
         if (follow) list.layoutInfo.totalItemsCount.takeIf { it > 0 }?.let { list.animateScrollToItem(it - 1) }

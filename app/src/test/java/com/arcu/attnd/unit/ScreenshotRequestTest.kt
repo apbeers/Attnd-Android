@@ -1,6 +1,7 @@
 package com.arcu.attnd.unit
 
 import com.arcu.attnd.data.api.ApiMapper
+import com.arcu.attnd.domain.AssistantBlock
 import com.arcu.attnd.domain.AssistantFlow
 import com.arcu.attnd.domain.AssistantIntent
 import com.arcu.attnd.domain.AssistantRouter
@@ -12,6 +13,7 @@ import com.arcu.attnd.domain.ScheduleTarget
 import com.arcu.attnd.domain.ScreenshotRequest
 import com.arcu.attnd.domain.ScreenshotScreen
 import com.arcu.attnd.domain.Tab
+import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
@@ -113,15 +115,20 @@ class ScreenshotRequestTest {
         assertTrue(ScreenshotRequest(ScreenshotScreen.LAUNCH).seed(seedBundle(), at("10:30")).isEmpty())
     }
 
-    /** The Ask Attnd shot has no Gemini Nano: its first question must be answered by the rules on their own. */
+    /** The Ask Attnd shot has no Gemini Nano: its first question must be answered by the rules, with items, at any time. */
     @Test
-    fun askNow_isAnsweredByTheRules_withoutTheModel() {
-        val ctx = AssistantFixture.ctx().copy(modelAvailable = false, canPlan = true)
-        val routed = AssistantRouter.route(ScreenshotRequest.ASK_NOW, ctx)
-        assertTrue(routed.intent != AssistantIntent.PLAN_MAKE && routed.intent != AssistantIntent.NO_MATCH && routed.intent != AssistantIntent.QUESTION)
-        assertEquals(TurnPath.SEARCH, AssistantFlow.path(routed.intent, ScreenshotRequest.ASK_NOW, modelAvailable = false))
-        val turn = PlanTabFlow.withoutModel(routed, ScreenshotRequest.ASK_NOW, ctx)
-        assertTrue(turn.blocks.isNotEmpty())
+    fun askNext_isATimelineFromTheRules_beforeDuringAndAfterTheFirstItems() {
+        for (minutes in listOf(-120L, 0L, 120L)) {
+            for (plan in listOf(AssistantFixture.plan, null)) {
+                val ctx = AssistantFixture.ctx(plan = plan).copy(modelAvailable = false, canPlan = true, now = PlannerFixture.now.plus(Duration.ofMinutes(minutes)))
+                val routed = AssistantRouter.route(ScreenshotRequest.ASK_NEXT, ctx)
+                assertEquals(AssistantIntent.WHATS_ON, routed.intent)
+                assertEquals(TurnPath.SEARCH, AssistantFlow.path(routed.intent, ScreenshotRequest.ASK_NEXT, modelAvailable = false))
+                val turn = PlanTabFlow.withoutModel(routed, ScreenshotRequest.ASK_NEXT, ctx)
+                val timeline = turn.blocks.filterIsInstance<AssistantBlock.Timeline>().single()
+                assertTrue(timeline.ids.isNotEmpty())
+            }
+        }
     }
 
     @Test

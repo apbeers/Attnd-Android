@@ -774,7 +774,7 @@ class EventViewModel(
     }
 
     /**
-     * The Ask Attnd screenshot: the chat with [ScreenshotRequest.ASK_NOW] (the rules' "what's on" answer) and
+     * The Ask Attnd screenshot: the chat with [ScreenshotRequest.ASK_NEXT] (the rules' "what's on" timeline) and
      * [ScreenshotRequest.ASK_PLAN] (planned by the plain rules, previewed as a proposal card; nothing applied).
      */
     private suspend fun showScreenshotChat(eventId: Int) {
@@ -782,7 +782,7 @@ class EventViewModel(
         withTimeoutOrNull(SCREENSHOT_CHAT_WAIT_MS) { assistantController.state.first { it.eventId == eventId } }
         assistantController.clearConversation()
         nav.showPlan()
-        assistantController.submit(ScreenshotRequest.ASK_NOW)
+        assistantController.submit(ScreenshotRequest.ASK_NEXT)
         assistantController.planRequest(ScreenshotRequest.ASK_PLAN, source = "example")
     }
 

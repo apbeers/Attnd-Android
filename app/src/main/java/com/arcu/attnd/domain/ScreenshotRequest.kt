@@ -12,7 +12,7 @@ enum class ScreenshotScreen(val key: String) {
     LOCATION("location"),
     SCHEDULE("schedule"),
     NOTIFICATIONS("notifications"),
-    /** Ask Attnd over Home: [ScreenshotRequest.ASK_NOW] and [ScreenshotRequest.ASK_PLAN], answered by the rules (no Gemini Nano). */
+    /** Ask Attnd over Home: [ScreenshotRequest.ASK_NEXT] and [ScreenshotRequest.ASK_PLAN], answered by the rules (no Gemini Nano). */
     ASSISTANT("assistant"),
     /** Home with the Live Update posted; the script opens the notification shade over it. */
     LIVE("live");
@@ -118,8 +118,11 @@ data class ScreenshotRequest(
         const val DEFAULT_EVENT_CODE = "DEMO"
         const val DEFAULT_LOCATION = "Main Stage"
 
-        /** Ask Attnd's first turn (the rules' "what's on" answer) and its plan request (a proposal card). */
-        const val ASK_NOW = "What's on now?"
+        /**
+         * Ask Attnd's first turn (the rules' "what's on" timeline: the next items, so never empty before the gates
+         * open, unlike "now") and its plan request (a proposal card).
+         */
+        const val ASK_NEXT = "What's up next?"
         const val ASK_PLAN = "Plan the rest of my day"
 
         const val SEED_ITEMS = 3

@@ -14,6 +14,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 /**
  * The app's one two-pane container (iOS `PanePair`, which is SwiftUI's `ArrangementView`): a screen made of a
@@ -22,7 +23,8 @@ import androidx.compose.ui.Modifier
  * the scaffold's directive ([calculatePaneScaffoldDirective]) knows the window size class, keeps panes off a
  * separating vertical hinge (its `excludedBounds`), and in tabletop posture offers two vertical partitions, where
  * the supporting pane's default adapt strategy (`Reflow` onto the main pane) puts it below the main one. On a
- * compact window (a folded phone, the cover screen, any ordinary phone) the main pane is alone.
+ * compact window (a folded phone, the cover screen, any ordinary phone, however tall) the main pane is alone: the
+ * directive's extra vertical partition for tall single-column windows is turned off outside tabletop.
  *
  * The main pane is always the scaffold's main pane, so it keeps its state when the supporting pane comes and goes
  * (one `MapView`, one chat list, Home's scroll position). [main] is told whether the supporting pane is on screen
@@ -41,10 +43,18 @@ fun PanePair(
     supporting: @Composable () -> Unit,
 ) {
     val info = currentWindowAdaptiveInfoV2()
-    val directive = if (twoPanesOnMediumWidth) {
+    val scaffoldDirective = if (twoPanesOnMediumWidth) {
         calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth(info)
     } else {
         calculatePaneScaffoldDirective(info)
+    }
+    // Material3 adaptive 1.3 also offers two vertical partitions to a single-column window of expanded height
+    // (≥ 900 dp: a tall phone such as a Pixel 9 Pro XL), which stacked the supporting pane under the main one
+    // (the chat's composer mid-screen over Your Day, Home cut in two). Only tabletop stacks panes here.
+    val directive = if (scaffoldDirective.maxVerticalPartitions > 1 && !info.windowPosture.isTabletop) {
+        scaffoldDirective.copy(maxVerticalPartitions = 1, verticalPartitionSpacerSize = 0.dp)
+    } else {
+        scaffoldDirective
     }
     // The main pane is the destination (the last item has the highest priority), the supporting pane the one
     // before it: shown only where the directive leaves room for it.
