@@ -56,7 +56,7 @@ implements them. Pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `Ge
 - **Map**: tapping a pin selects it (no info window) and shows `SelectedLocationCard` (now / next, distance + arrow,
   heart, Details, Directions → Google Maps). Pins are `MarkerComposable` / `clusterItemContent` with a live dot and
   the "Next 7:30" label.
-- **Walking route** (`WalkRouter`): POST `https://routes.googleapis.com/directions/v2:computeRoutes`
+- **Walking route** (`WalkRouter`, `Walking.accept(route, straight)`): POST `https://routes.googleapis.com/directions/v2:computeRoutes`
   (`travelMode: WALK`) over `HttpURLConnection` with `X-Goog-Api-Key` = `MAPS_API_KEY`,
   `X-Goog-FieldMask: routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline`, `X-Android-Package` and
   `X-Android-Cert` (SHA-1 of the current signing certificate, upper-case hex without colons, `AppSignature` via
@@ -68,7 +68,9 @@ implements them. Pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `Ge
   (`ModalBottomSheet`: key info, Heart, Show on map, Open).
 - **Updates**: the Updates navigation item has the unread badge (seen mark per event in `DevicePrefs`); the banner is
   `UpdateBanner` above the other tabs (dismissed id per event). Urgent updates use the error container, "Urgent" and a
-  warning icon in the Updates list, the banner and the search detail. For the urgent push channel and the Live Update
+  warning icon in the Updates list, the banner and the search detail. The newest urgent one (`HomeUrgent.pick`, also
+  Home's urgent card) takes the banner's place as `UrgentUpdateBanner` (`AppUiState.urgentBanner`); its ✕ or swipe
+  (`EventViewModel.dismissUrgentBanner`) and the Home card's swipe (with Undo) share one dismissed set with the Live Update's Dismiss (`PlanStore.dismissedUrgent`). For the urgent push channel and the Live Update
   see `docs/api-and-push.md` and `docs/features/planner-and-live-update.md`.
 - **Hearts** (My schedule's heart, `docs/features/my-schedule.md`): stored per event in `DevicePrefs`
   (SharedPreferences, included in Auto Backup) and kept after leaving. `EventActions` (`LocalEventActions`, provided in
@@ -81,9 +83,4 @@ implements them. Pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `Ge
 
 ## Differences from the shared rules
 
-- **No red urgent banner above every tab** (iOS's `UrgentUpdateBanner`): the urgent announcement shows in the normal
-  update banner while unread and as the urgent card on Home (swiped away per event, `DevicePrefs.homeUrgentDismissed`,
-  with Undo; it stays in Updates).
-- **Urgent clock skew**: a send time up to 10 min in the future still counts (`LiveFollow.CLOCK_SKEW`; iOS 5 min).
-- **Banner window** includes an update sent exactly 24 h ago (iOS: strictly less).
-- **Whole numbers in distances** have no grouping separator ("1200 km").
+None.

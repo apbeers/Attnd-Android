@@ -135,13 +135,14 @@ class LiveUpdateController(
             hearted = heartsNow.scheduleItems - skipped,
             locations = bundle.locations,
             user = user,
-            // Alarms are inexact: a reminder whose time passed a little ago is still shown before its start.
-            now = now.minus(REMINDER_LATE),
+            // Alarms are inexact: a waiting reminder whose time passed a little ago is still shown before its start.
+            now = now.minus(LiveFollow.REMINDER_LATE),
             zone = zone,
             leadMinutes = mine.entries.filter { it.kind == ScheduleEntryKind.ITEM }.associate { it.id to it.reminderMinutes },
             places = mine.entries.filter { it.kind == ScheduleEntryKind.PLACE && it.at != null },
-        ).filter { it.start.isAfter(now) && it.shownKey !in shown }
-        val (due, later) = reminders.partition { !it.fireAt.isAfter(now.plus(REMINDER_EARLY)) }
+        )
+        val (due, later) = LiveFollow.dueReminders(reminders, now, shown, plans.remindersPending(eventId))
+        plans.setRemindersPending(eventId, later.map { it.shownKey }.toSet())
         due.forEach { reminder ->
             val target = reminder.locationId?.let { OpenTarget.Location(it) } ?: OpenTarget.ScheduleItem(reminder.itemId)
             LiveNotifications.showReminder(appContext, eventId, reminder.shownKey, target, reminder.title, reminder.body)
@@ -153,7 +154,7 @@ class LiveUpdateController(
         val eventStart = bundle.event.startTime?.toInstant()
         val day = if (follows) LiveFollow.followDay(inputs, eventStart, now, zone) else null
         val summaryDay = if (follows) LiveFollow.endedToday(inputs, eventStart, now, zone, day) else null
-        val urgent = LiveFollow.urgent(bundle.notifications, setOfNotNull(plans.dismissedUrgent(eventId)), plans.urgent(eventId), now)
+        val urgent = LiveFollow.urgent(bundle.notifications, plans.dismissedUrgent(eventId), plans.urgent(eventId), now)
             ?.takeIf { follows }
         val showing = LiveNotifications.isShowing(appContext)
         val decision = LiveFollow.decision(day, now, zone)
@@ -179,7 +180,7 @@ class LiveUpdateController(
         val dismissedToday = plans.liveDismissedOn(eventId) == today.toString()
         if (state != null && !dismissedToday) post(bundle, state) else cancelLive(if (dismissedToday) "user" else "day_over")
 
-        val reminderWakes = later.map { it.fireAt.minus(REMINDER_EARLY) }
+        val reminderWakes = later.map { it.fireAt.minus(LiveFollow.REMINDER_EARLY) }
         // live.reminder.scheduled: only when the set of pending reminders changes (not every recompute).
         val pendingKeys = later.map { it.shownKey }.toSet()
         if (pendingKeys != lastPendingReminders) {
@@ -335,11 +336,5 @@ class LiveUpdateController(
         const val WINDOW_MS = 10 * 60 * 1000L
         const val LOCATION_TIMEOUT_MS = 3_000L
         val MAX_LOCATION_AGE: Duration = Duration.ofMinutes(30)
-
-        /** A reminder is shown when its time is at most this far ahead (alarms are inexact). */
-        val REMINDER_EARLY: Duration = Duration.ofMinutes(5)
-
-        /** …or passed at most this long ago (a late alarm), while its entry hasn't started. */
-        val REMINDER_LATE: Duration = Duration.ofMinutes(15)
     }
 }

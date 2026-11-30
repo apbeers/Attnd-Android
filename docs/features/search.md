@@ -51,12 +51,18 @@ them and where it differs.
 - `SearchText`: `fold` (NFD, combining marks dropped, lower case; punctuation kept, for clock times), `mapped` →
   `NormalizedText` (each normalised character's source index, for highlights), `words`.
 - `SearchQuery.parse(query, vocabulary)` → tokens (deduplicated) + `TimeFilter` (`now`, `next`, `tonight`, `days`
-  of `DayWord.Today` / `Tomorrow` / `Weekday`, `clocks`). Clock times are regexes (`CLOCK_12H`, `CLOCK_24H`,
-  `NOON`, `MIDNIGHT`) run on the folded text before it is split into words. `isTimeOnly`: only time words.
-- `TimeMatcher` evaluates a `TimeFilter` in the event's zone: `TONIGHT_STARTS` 17:00, `CLOCK_WINDOW` 30 min,
-  `effectiveEnd` (no end → `ScheduleGrouping.DEFAULT_ITEM_DURATION`, 1 h), `eventDays` (at most 31).
-- `EventSearch`: `WEIGHT_PRIMARY` 3 / `WEIGHT_SECONDARY` 2 / `WEIGHT_TERTIARY` 1, `BOOST_NOW` 8, `BOOST_NEXT` 4,
-  `PENALTY_ENDED` −1000, qualities 4 / 3 / 2 / 1, `withinOneEdit`. `EventSearch.Index` is built once per bundle
+  of `DayWord.Today` / `Tomorrow` / `Weekday`, `clocks`). Clock times are regexes (`CLOCK_12H`, also `3p` and
+  `3 p.m.`; `CLOCK_24H`, `12:30` = 00:30 and 12:30; `NOON`, `MIDNIGHT`) run on the folded text before it is split
+  into words. A weekday abbreviation is a day word only when it is not in `vocabulary`. `isTimeOnly`: only time
+  words.
+- `TimeMatcher` evaluates a `TimeFilter` in the event's zone (words of one kind any, every kind all; day words
+  and `tonight` by the start day): `TONIGHT_STARTS` 17:00, `CLOCK_WINDOW` 30 min (`[t, t + 30 min)`),
+  `effectiveEnd` (no end → `ScheduleGrouping.DEFAULT_ITEM_DURATION`, 1 h). Clock times are checked on
+  `searchDays` (the event's date range, at most 31 days, plus every day an item starts on; cached in the index);
+  `eventDays` is the planner's and the assistant's list, not search's.
+- `EventSearch`: `WEIGHT_PRIMARY` 3 (names, the event code) / `WEIGHT_SECONDARY` 2 / `WEIGHT_TERTIARY` 1,
+  `BOOST_NOW` 8, `BOOST_NEXT` 4, `PENALTY_ENDED` −1000, qualities 4 / 3 / 2 / 1, `withinOneEdit`. Ties: kind,
+  `Candidate.sortTitle` (normalised), id. `EventSearch.Index` is built once per bundle
   (one cached slot keyed by the bundle's identity); the view model warms it on `Dispatchers.Default` when a bundle
   is applied (`AppLog.section("search_index")`), so typing only scores. The index also keeps the content vocabulary for
   weekday abbreviations.
@@ -72,11 +78,13 @@ them and where it differs.
 ## Rows and details
 
 - `ResultRow`: a `ListItem` with the kind icon (`CalendarMonth`, `Place`, `Campaign`, `Event`), the title with
-  matches in bold primary, one supporting line `EventSearch.detail` + the Now / Next / Ended label after a " · ",
-  and a `HeartButton` for schedule items and locations.
+  matches in bold primary, one supporting line `EventSearch.detail`, and a trailing column: the Now / Next label
+  (primary) or Ended (on-surface-variant), the `HeartButton` for schedule items and locations, and the
+  `DistanceArrow` for locations (nothing without a position or in screenshot mode).
 - A tapped result pushes a `SearchEntry` (`SearchScreen.kt`; the stack is saved as text, `encodeStack`) and logs
   `search.open`; `SearchDetail` shows `ScheduleItemDetail` / `LocationDetail` (whose location ↔ schedule links push
-  further entries), the single update, or `EventInfoScreen`.
+  further entries), `NotificationsScreen` scrolled to the update and highlighted (`updatesList = true`; the
+  assistant's `SearchDetail` still shows the single update), or `EventInfoScreen`.
 - External requests (notifications, Live Update links; `NavigationController.route`) open the item on its own tab
   (Places / Schedule / Map / Updates) when the layout shows it, otherwise in the sheet (`SearchRequest.detail`).
 
@@ -92,31 +100,12 @@ details count `location_view` / `schedule_item_view` as elsewhere (`onLocationSh
 `unit/EventSearchTest.kt` (`EventSearchTest`): the shared cases with a fixed `now` of Sat Nov 14, 2026, 1:00 PM
 and the "Fort Worth Food & Music Festival" fixture in America/Chicago; plus `withinOneEdit`,
 `parse_splitsTimeWordsFromText`, `scores_weightsQualityAndBoosts`, `suggestions_forEmptyQuery`,
-`anyTokenMode_findsItemsForQuestions`, `assistantPrompt_containsContextAndParsesCitations`, `openLinks_roundTrip`
-and `locationTags_matchWithWeight2_api010`.
+`anyTokenMode_findsItemsForQuestions`, `assistantPrompt_containsContextAndParsesCitations`, `openLinks_roundTrip`,
+`performerNamesAndGenresAreSearched` and `locationTags_matchWithWeight2_api010`. The `shared…` cases use the same
+"Night Fest" fixture and assertions as iOS's `testShared…`.
 
 ## Differences from the shared rules
 
-Android's search was written first and iOS's `EventSearch` later settled some choices differently; the iOS
-assistant's `AssistantSearch.swift` ports Android's rules 1:1, because the router's thresholds depend on them. So
-the differences below are not yet aligned rather than chosen, except where a reason is given.
-
-- **Event code weighs 2** (iOS 3).
-- **Weekday abbreviations** (`sat`, `sun`, `mon`…) are time words only when no indexed text uses them as a word, so
-  "sun stage" still finds the Sun Stage. Full weekday names always are.
-- **Clock times**: also `midnight` and dotted `p.m.` / `a.m.`; no single-letter `3p` / `3a`. `12:30` means 12:30
-  only (iOS also 00:30). The 30-minute window includes its end.
-- **Day words** match items that **overlap** the day (iOS: items that start on it), and a weekday means the event's
-  days on that weekday (else the next such date). Several time words combine: `now` + `next` means either, several
-  days mean any of them, and a clock time with a day word (or `tonight`) is checked on those days only. iOS
-  requires every time word to hold.
-- **Event days** are the event's start to end date, or the days its items start on when the event has no start,
-  else today (iOS: the date range plus every item's day).
-- **Suggestions**: Happening now / Up next only when something is happening now / up next; categories only those
-  locations use (organizer order, then any others).
-- **Ties** sort by the lower-cased title (iOS: normalised), then id. Ended items sort after all others before the
-  score is compared (same result as the −1000 penalty).
-- **Rows**: no distance badge on locations yet; the time label is part of the detail line, not a separate label.
-- **An update** opens as a single-update page, not the updates list scrolled to it.
 - **Ask Attnd button** also while Gemini Nano is downloadable or downloading: Ask Attnd then shows the Download
-  card or its progress and answers with the rule-based router meanwhile ([`assistant.md`](assistant.md)).
+  card or its progress and answers with the rule-based router meanwhile ([`assistant.md`](assistant.md)). Kept:
+  AICore downloads the model on demand, while iOS's model is managed by the system.

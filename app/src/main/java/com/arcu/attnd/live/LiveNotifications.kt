@@ -179,10 +179,11 @@ object LiveNotifications {
 
     /**
      * API-011: an urgent announcement on the high-importance urgent channel, whenever POST_NOTIFICATIONS
-     * is granted, whatever the in-app opt-in. Tapping opens Updates at that notification.
+     * is granted, whatever the in-app opt-in. Tapping opens Updates at that notification. [silent]: the app is open
+     * and shows its own urgent banner.
      */
     @SuppressLint("MissingPermission") // checked by PushNotifications.hasPermission()
-    fun showUrgent(context: Context, notificationId: Int?, title: String, body: String) {
+    fun showUrgent(context: Context, notificationId: Int?, title: String, body: String, silent: Boolean = false) {
         if (!PushNotifications.hasPermission(context)) {
             AppLog.warning(LogEvent.PUSH_DROPPED, "Urgent notification not shown: no permission", mapOf("type" to "notification", "reason" to "no_permission"))
             return
@@ -201,6 +202,8 @@ object LiveNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setTimeoutAfter(URGENT_TIMEOUT_MS)
+            // The app is open and shows its own urgent banner: the shade keeps it, no heads-up or sound.
+            .setSilent(silent)
             .setContentIntent(tap)
             .build()
         NotificationManagerCompat.from(context).notify(localId, notification)

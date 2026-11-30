@@ -310,16 +310,11 @@ private fun ChatColumn(
                 item(key = "undo${offer.serial}") { UndoCard(offer.label, onUndo = controller::undoLast, onDismiss = { controller.dismissUndo(offer.serial) }) }
             }
         }
-        val chips = if (state.turns.isEmpty()) planner.examples.map { it.text to it.isPlan } else state.followUps.map { it.label to false }
+        // Only the last turn's chips: none before anything is asked (shared assistant §14, as iOS).
         FollowUpChips(
-            chips = chips,
+            chips = state.followUps.map { it.label },
             onTap = { i ->
-                if (state.turns.isEmpty()) {
-                    val example = planner.examples[i]
-                    controller.submit(example.text, if (example.isPlan) TurnPath.PLAN else null)
-                } else {
-                    state.followUps.getOrNull(i)?.let(controller::chip)
-                }
+                state.followUps.getOrNull(i)?.let(controller::chip)
                 follow = true
             },
         )
@@ -648,15 +643,15 @@ private fun UndoCard(label: String, onUndo: () -> Unit, onDismiss: () -> Unit) {
 
 // ── Chips and composer ──────────────────────────────────────────────────────
 
-/** The follow-up chips (the last turn's), or the event's examples before anything is asked. */
+/** The follow-up chips: the last turn's (none before anything is asked). */
 @Composable
-private fun FollowUpChips(chips: List<Pair<String, Boolean>>, onTap: (Int) -> Unit) {
+private fun FollowUpChips(chips: List<String>, onTap: (Int) -> Unit) {
     if (chips.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        chips.forEachIndexed { i, (label, _) ->
+        chips.forEachIndexed { i, label ->
             AssistChip(onClick = { onTap(i) }, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) })
         }
     }

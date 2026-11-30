@@ -100,7 +100,7 @@ app/
       PermissionsState.kt         #   What the system allows (notifications, location), read on demand (AppGraph)
       DeviceSensors.kt            #   UserLocationSource (fused location) + HeadingSource (compass), ref-counted, only while visible
       WalkRouter.kt               #   Routes API computeRoutes + per-location cache; AppSignature (signing cert SHA-1)
-      PlanStore.kt                #   Per event: assistant conversation / transcript, shared plans, Follow on Lock Screen, skipped items, urgent block, reminders shown (version flow); no plan
+      PlanStore.kt                #   Per event: assistant conversation / transcript, shared plans, Follow on Lock Screen, skipped items, urgent block, reminders shown and waiting (version flow); no plan
       log/                        #   API-013/014/032: LogStore (ring buffer), AndroidLogSink (logcat + writer thread + fg/bg + network), LogUploader, ErrorUploader,
                                   #   DiagnosticsController (debug mode, levels, export), ExitReporter (ApplicationExitInfo + crash handler),
                                   #   PerfRecorder (perf_* into usage), LaunchTiming, PermissionLog

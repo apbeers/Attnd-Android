@@ -102,9 +102,10 @@ object LogUpload {
 }
 
 /**
- * Production error uploads (docs/shared/logging.md §4, `reason: "error"`): a record at warning or above
- * ([triggers]) is sent with up to [LogCatalogue.BREADCRUMBS] records before it, marked `crumb: true`. Pure and
- * not thread-safe (the uploader synchronises): [add] every written record in order, [take] what is due.
+ * Production error uploads (docs/shared/logging.md §4, `reason: "error"`, iOS `ErrorReportBuffer`): a record at
+ * warning or above ([triggers]) is sent with up to [LogCatalogue.BREADCRUMBS] records at `debug`+ before it, marked
+ * `crumb: true`. Pure and not thread-safe (the uploader synchronises): [add] every captured record in order,
+ * [takeUpload] the next upload (≤ 51 entries, what the server takes). At most [maxPending] lines wait (the newest).
  * Records from after an error wait as the next error's crumbs; each record is sent at most once.
  */
 class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private val maxPending: Int = MAX_PENDING) {
@@ -116,6 +117,7 @@ class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private v
     /** Adds one written record; true when it is an error to upload. */
     fun add(record: LogRecord): Boolean {
         if (!triggers(record)) {
+            if (record.level < DebugMode.BREADCRUMB_LEVEL) return false
             recent.addLast(record)
             while (recent.size > crumbs) recent.removeFirst()
             return false
@@ -131,14 +133,40 @@ class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private v
     /** Everything due, oldest first (record to crumb), and forgets it. */
     fun take(): List<Pair<LogRecord, Boolean>> = pending.toList().also { pending.clear() }
 
-    /** A failed upload: the records go back in front of anything newer. */
-    fun putBack(entries: List<Pair<LogRecord, Boolean>>) {
-        pending.addAll(0, entries)
-        while (pending.size > maxPending) pending.removeAt(0)
+    /**
+     * The next upload the server takes (≤ [maxEntries], attnd-web `ERROR_UPLOAD_MAX`), oldest first, and forgets it:
+     * the oldest error with the crumbs before it (the oldest cut past `maxEntries - 1`), then the errors after it
+     * while they fit whole. The rest stays due for the next upload. Crumbs with no error after them are dropped.
+     */
+    fun takeUpload(maxEntries: Int = MAX_UPLOAD_ENTRIES): List<Pair<LogRecord, Boolean>> {
+        val limit = maxOf(1, maxEntries)
+        val out = ArrayList<Pair<LogRecord, Boolean>>()
+        var groupStart = 0
+        var used = 0
+        for (index in pending.indices) {
+            if (pending[index].second) continue
+            val group = pending.subList(groupStart, index + 1)
+            if (out.isEmpty()) {
+                out += group.takeLast(limit)
+            } else if (out.size + group.size <= limit) {
+                out += group
+            } else {
+                break
+            }
+            used = index + 1
+            groupStart = index + 1
+        }
+        if (out.isEmpty()) used = pending.size
+        pending.subList(0, used).clear()
+        return out
     }
 
     companion object {
-        const val MAX_PENDING = 500
+        /** Most lines one burst keeps (the newest), so a long burst costs a few uploads at most (iOS: 300). */
+        const val MAX_PENDING = 300
+
+        /** Most entries the server takes in one error upload: one error and its 50 crumbs (more is a 413). */
+        const val MAX_UPLOAD_ENTRIES = LogCatalogue.BREADCRUMBS + 1
 
         /** Warning or above, except the logging system's own lines (an upload failing must not upload). */
         fun triggers(record: LogRecord): Boolean = record.level >= LogLevel.WARNING && record.cat != LogCategory.LOGGING
@@ -146,30 +174,30 @@ class ErrorBatcher(private val crumbs: Int = LogCatalogue.BREADCRUMBS, private v
 }
 
 /**
- * At most [MAX_PER_HOUR] error uploads per hour (docs/shared/logging.md §4): a fixed window from the first upload,
- * stored as `start|count` so a restart doesn't reset it.
+ * At most [MAX_PER_HOUR] error uploads per hour (docs/shared/logging.md §4, iOS `ErrorUploadBudget`): a sliding hour
+ * of send times ([sentMs], ms since 1970), stored as a comma-separated list so a restart doesn't reset it. An upload
+ * is spent when it is sent.
  */
-data class ErrorUploadBudget(val windowStartMs: Long = 0L, val count: Int = 0) {
-    /** Whether one more upload may go at [nowMs], and the budget after it. */
+data class ErrorUploadBudget(val sentMs: List<Long> = emptyList()) {
+    val count: Int get() = sentMs.size
+
+    /** Whether one more upload may go at [nowMs], and the budget after it (sends older than an hour forgotten). */
     fun spend(nowMs: Long): Pair<Boolean, ErrorUploadBudget> {
-        val fresh = nowMs - windowStartMs >= HOUR_MS || nowMs < windowStartMs
-        val current = if (fresh) ErrorUploadBudget(nowMs, 0) else this
-        return if (current.count >= MAX_PER_HOUR) false to current else true to current.copy(count = current.count + 1)
+        // A send "in the future" (the clock was moved back) is forgotten too, as on iOS.
+        val recent = ErrorUploadBudget(sentMs.filter { it > nowMs - HOUR_MS && it <= nowMs + CLOCK_SLACK_MS })
+        return if (recent.count >= MAX_PER_HOUR) false to recent else true to ErrorUploadBudget(recent.sentMs + nowMs)
     }
 
-    /** When the window allows the next upload. */
-    fun nextAllowedMs(nowMs: Long): Long = if (count >= MAX_PER_HOUR && nowMs - windowStartMs < HOUR_MS) windowStartMs + HOUR_MS else nowMs
-
-    fun encode(): String = "$windowStartMs|$count"
+    fun encode(): String = sentMs.joinToString(",")
 
     companion object {
         const val MAX_PER_HOUR = 20
         const val HOUR_MS = 60 * 60 * 1000L
+        private const val CLOCK_SLACK_MS = 60_000L
 
-        fun decode(text: String?): ErrorUploadBudget {
-            val parts = text?.split('|')?.takeIf { it.size == 2 } ?: return ErrorUploadBudget()
-            return ErrorUploadBudget(parts[0].toLongOrNull() ?: 0L, parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0)
-        }
+        /** Lenient: anything unreadable (an older build's `start|count`) is an empty hour. */
+        fun decode(text: String?): ErrorUploadBudget =
+            ErrorUploadBudget(text?.split(',')?.mapNotNull { it.trim().toLongOrNull() }.orEmpty().takeLast(MAX_PER_HOUR))
     }
 }
 

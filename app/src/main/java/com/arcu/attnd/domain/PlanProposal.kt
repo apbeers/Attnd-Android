@@ -148,7 +148,7 @@ object PlanProposals {
         val edit = options.first().edit
         return PlanProposal(
             ProposalKind.SHARED, options, day = affectedDay(edit, bundle),
-            pill = "Shared plan · " + ProposalText.diff(edit.diff),
+            pill = ProposalText.pill(options),
             summary = "Someone shared a plan with ${use.itemIds.size} items.",
         )
     }
@@ -181,7 +181,7 @@ object PlanProposals {
         val day = options.firstNotNullOfOrNull { o -> o.itemId?.let { bundle.scheduleItem(it)?.startTime }?.let { EventTime.localDate(it, bundle.event.zone) } }
         return PlanProposal(
             ProposalKind.ADD, options, day = day ?: plan.days.firstOrNull()?.date,
-            pill = if (options.size == 1) ProposalText.diff(options.single().edit.diff) else "Pick one of ${options.size} to add",
+            pill = ProposalText.pill(options),
             summary = if (options.size == 1) describe(options.single().edit, bundle) else "Suggestions: " + options.joinToString(", ") { it.label },
         )
     }
@@ -192,7 +192,7 @@ object PlanProposals {
         return PlanProposal(
             ProposalKind.REPLACE, options, target = target,
             day = plan.days.firstOrNull { d -> d.items.any { it.itemId == target } }?.date,
-            pill = if (options.size == 1) "Swap $name for ${options.single().label}" else "Pick a replacement for $name",
+            pill = ProposalText.pill(options),
             summary = "Instead of $name: " + options.joinToString(", ") { it.label },
         )
     }
@@ -201,7 +201,7 @@ object PlanProposals {
         val edit = options.first().edit
         return PlanProposal(
             ProposalKind.CHANGE, options, day = affectedDay(edit, ctx.bundle),
-            pill = ProposalText.diff(edit.diff),
+            pill = ProposalText.pill(options),
             summary = prefix + describe(edit, ctx.bundle),
         )
     }
@@ -339,6 +339,10 @@ object PreviewRows {
 /** The diff pill's text and the Undo pill's label. */
 object ProposalText {
 
+    /** The pill (shared assistant §9, as iOS `PlanPreview.pill`): one option → its [diff] text, more → "Pick one of N". */
+    fun pill(options: List<ProposalOption>): String =
+        if (options.size == 1) diff(options.single().edit.diff) else "Pick one of ${options.size}"
+
     /** "−2 items, +1 lunch break" (items removed, added, moved; meal breaks removed, added, moved); "No change". */
     fun diff(diff: PlanDiff): String {
         fun items(n: Int) = if (n == 1) "1 item" else "$n items"
@@ -348,9 +352,14 @@ object ProposalText {
             if (diff.moved.isNotEmpty()) add("${diff.moved.size} moved")
             MealKind.entries.forEach { kind ->
                 val label = kind.label.lowercase()
-                diff.mealsRemoved.count { it.kind == kind }.takeIf { it > 0 }?.let { add("−$it $label") }
-                diff.mealsAdded.count { it.kind == kind }.takeIf { it > 0 }?.let { add("+$it $label") }
-                diff.mealsMoved.count { it.kind == kind }.takeIf { it > 0 }?.let { add("$label moved") }
+                diff.mealsRemoved.count { it.kind == kind }.takeIf { it > 0 }?.let { add("−$it " + if (it == 1) label else label + "s") }
+            }
+            MealKind.entries.forEach { kind ->
+                val label = kind.label.lowercase()
+                diff.mealsAdded.count { it.kind == kind }.takeIf { it > 0 }?.let { add("+$it " + if (it == 1) label else label + "s") }
+            }
+            MealKind.entries.forEach { kind ->
+                if (diff.mealsMoved.any { it.kind == kind }) add("${kind.label.lowercase()} moved")
             }
         }
         return parts.joinToString(", ").ifEmpty { "No change" }
@@ -372,35 +381,42 @@ sealed interface ProposalReply {
     data object None : ProposalReply
 
     companion object {
+        // The shared word lists (shared assistant §9; iOS `ProposalReply` has the same).
         private val APPLY = setOf(
-            "do it", "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "apply", "apply it", "go ahead", "sounds good",
-            "do that", "lets do it", "let s do it", "yes please", "please", "that one", "this one", "perfect", "great",
+            "yes", "y", "yeah", "yep", "yup", "sure", "ok", "okay", "do it", "do that", "apply", "apply it", "go ahead",
+            "sounds good", "please", "yes please", "that one", "this one", "lets do it", "let s do it", "perfect", "great", "confirm",
         )
         private val CANCEL = setOf(
-            "no", "nope", "nah", "cancel", "never mind", "nevermind", "no thanks", "no thank you", "don t", "dont",
-            "forget it", "stop", "not that", "leave it",
+            "no", "n", "nope", "nah", "cancel", "never mind", "nevermind", "stop", "forget it", "not now", "no thanks",
+            "no thank you", "don t", "dont", "not that", "leave it", "keep it",
         )
-        private val ORDINALS = mapOf("first" to 0, "1st" to 0, "second" to 1, "2nd" to 1, "third" to 2, "3rd" to 2, "fourth" to 3, "4th" to 3)
+        private val ORDINALS = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+            .withIndex().associate { (i, w) -> w to i + 1 } +
+            listOf("1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th").withIndex().associate { (i, w) -> w to i + 1 }
+        private val NUMBERS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+            .withIndex().associate { (i, w) -> w to i + 1 }
+        private const val PREFIX = """^(?:(?:yes|ok|okay)\s+)?(?:(?:let s |lets )?(?:go with|take|pick|choose|use|apply|add|do)\s+)?(?:the\s+)?"""
+        private val ORDINAL = Regex(PREFIX + """(\w+)(?:\s+(?:one|option|choice))?(?:\s+please)?$""")
+        private val NUMBERED = Regex(PREFIX + """(?:(?:option|number|choice)\s+(\w+)|no\s+(\d{1,2})|(\d{1,2}|\w+))(?:\s+please)?$""")
 
         /**
-         * "do it" / "yes" / … → option 1; "the second one", "second", "2nd", "option 3", "number 2",
-         * "#2", "2" → that option; "the last one" → the last; "no" / "cancel" / … → [Cancel]; an
-         * option number above [optionCount] → [Invalid]; anything else → [None].
+         * yes / do it / … → option 1; "the second (one)", "2nd", "option 3", "option two", "number 2", "#2", "2",
+         * "the last one", "go with / take / pick / choose / use the first" → that option; no / cancel / … →
+         * [Cancel]; an option number that isn't there → [Invalid] ("There are only 3 options." / "There's only
+         * one suggestion.", the proposal stays); anything else → [None].
          */
         fun parse(text: String, optionCount: Int): ProposalReply {
             val cmd = AssistantRouter.command(text.replace("#", " number "))
             if (cmd.isEmpty() || optionCount <= 0) return None
             if (cmd in CANCEL) return Cancel
             if (cmd in APPLY) return Apply(0)
-            val index = Regex("""^(?:(?:yes|ok|okay)\s+)?(?:(?:let s |lets )?(?:go with|take|pick|choose|use|apply|add|do)\s+)?(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|last)(?:\s+(?:one|option))?(?:\s+please)?$""").find(cmd)?.let { m ->
-                val word = m.groupValues[1]
-                if (word == "last") optionCount - 1 else ORDINALS.getValue(word)
-            } ?: Regex("""^(?:(?:option|number|choice|no|pick)\s+)?(\d{1,2})$""").find(cmd)?.let { it.groupValues[1].toInt() - 1 }
-            ?: return None
-            if (index !in 0 until optionCount) {
+            val number = ORDINAL.find(cmd)?.groupValues?.get(1)?.let { w -> if (w == "last") optionCount else ORDINALS[w] }
+                ?: NUMBERED.find(cmd)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.let { w -> w.toIntOrNull() ?: NUMBERS[w] }
+                ?: return None
+            if (number !in 1..optionCount) {
                 return Invalid(if (optionCount == 1) "There's only one suggestion." else "There are only $optionCount options.")
             }
-            return Apply(index)
+            return Apply(number - 1)
         }
     }
 }

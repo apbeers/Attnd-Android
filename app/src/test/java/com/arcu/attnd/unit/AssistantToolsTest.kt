@@ -185,6 +185,25 @@ class AssistantToolsTest {
     }
 
     @Test
+    fun contextOverflowRetriesOnceWithAShorterPrompt() = runBlocking {
+        // As iOS's exceededContextWindowSize: the turn once more from the start at half the base budget.
+        val prompts = mutableListOf<String>()
+        var overflows = 1
+        val model: suspend (String) -> String = { prompt ->
+            prompts += prompt
+            if (overflows-- > 0) throw AssistantTools.ContextOverflow()
+            """{"answer":"Taco Row serves tacos all day."}"""
+        }
+        val out = AssistantTools.run("where can I get tacos", ctx, AssistantConversation(), model)
+        assertNull(out.failure)
+        assertEquals(2, prompts.size)
+        assertTrue(TokenBudget.estimate(prompts[1]) <= AssistantTools.BASE_LIMIT / 2 + 50)
+        // A second overflow: the router answers.
+        val always: suspend (String) -> String = { throw AssistantTools.ContextOverflow() }
+        assertEquals("model: ContextOverflow", AssistantTools.run("hi", ctx, AssistantConversation(), always).failure)
+    }
+
+    @Test
     fun olderResultsCollapseToTheirBudget() {
         val long = "RESULT find: " + "x".repeat(4_000)
         val text = AssistantTools.roundPrompt("BASE", listOf("""{"tool":"find"}""" to long, """{"tool":"find"}""" to long, """{"tool":"now_next"}""" to "RESULT now_next: ok"))

@@ -57,6 +57,7 @@ class LoggingTest {
     fun tearDown() {
         AppLog.sink = null
         AppLog.minLevel = DebugMode.RELEASE_LEVEL
+        AppLog.diskLevel = DebugMode.RELEASE_LEVEL
         AppLog.allowText = false
         AppLog.onMissingFields = null
     }
@@ -256,12 +257,17 @@ class LoggingTest {
         assertNotEquals("a new one each month", first.id, dec.id)
         assertEquals("2026-12", dec.month)
         assertNotEquals("a damaged one is replaced", "nothex", AnonId.resolve(AnonId.Stored("nothex", "2026-11"), nov).id)
+        // The month is UTC's, as iOS AnonymousID (the same instants as LogCatalogueTests).
+        assertEquals(nov, AnonId.month(Instant.ofEpochSecond(1_795_000_000)))
+        assertEquals(nov, AnonId.month(Instant.ofEpochSecond(1_796_083_199)))
+        assertEquals("evening of Nov 30 in Chicago is December", YearMonth.of(2026, 12), AnonId.month(Instant.ofEpochSecond(1_796_099_400)))
     }
 
     @Test
     fun facade_caught_recordsDomainTypeCodeAndTheErrorObject() {
         val sink = MemorySink()
         AppLog.sink = sink
+        AppLog.minLevel = LogLevel.DEBUG
         AppLog.caught(com.arcu.attnd.data.net.ApiException(503), LogCategory.NET, "join")
         val r = sink.records.single()
         assertEquals(LogEvent.ERROR_CAUGHT.key, r.event)
@@ -289,6 +295,45 @@ class LoggingTest {
         assertEquals("decode", AppLog.errorKind(java.io.IOException("Malformed response: x")))
         assertEquals("timeout", AppLog.errorKind(java.io.IOException("wrapped", java.net.SocketTimeoutException())))
         assertEquals("other", AppLog.errorKind(IllegalStateException()))
+    }
+
+    @Test
+    fun requestFailed_offlineAndCancelledAreBelowWarning_asOnIos() {
+        assertEquals(LogLevel.DEBUG, AppLog.requestFailedLevel("cancelled"))
+        assertEquals(LogLevel.NOTICE, AppLog.requestFailedLevel("offline"))
+        for (kind in listOf("timeout", "dns", "tls", "decode", "other")) assertEquals(kind, LogLevel.WARNING, AppLog.requestFailedLevel(kind))
+        // No network: a host that can't be resolved is offline; with a network it stays dns.
+        assertEquals("offline", AppLog.requestErrorKind(java.net.UnknownHostException("attnd.app"), "none"))
+        assertEquals("dns", AppLog.requestErrorKind(java.net.UnknownHostException("attnd.app"), "wifi"))
+        assertEquals("offline", AppLog.requestErrorKind(java.net.ConnectException(), "cell"))
+    }
+
+    @Test
+    fun requestFailed_offline_isLoggedAtNotice_andStartsNoErrorUpload() = runTest {
+        val sink = MemorySink()
+        AppLog.sink = sink
+        AppLog.minLevel = LogLevel.TRACE
+        val net = LogContext.net
+        LogContext.net = "none"
+        val offline = object : com.arcu.attnd.data.net.HttpClient {
+            override suspend fun execute(method: String, url: String, headers: Map<String, String>, body: String?): com.arcu.attnd.data.net.HttpResponse =
+                throw java.net.UnknownHostException("example.test")
+        }
+        val tokens = object : com.arcu.attnd.data.api.AuthTokenProvider {
+            override suspend fun token() = "t"
+            override suspend fun reauthenticate(): String? = null
+        }
+        try {
+            com.arcu.attnd.data.api.AttndApi(tokens, "https://example.test/api/v2/", offline).lookup("x")
+        } catch (e: java.net.UnknownHostException) {
+            // Not logged: the failure is what this test checks.
+        } finally {
+            LogContext.net = net
+        }
+        val failed = sink.records.single { it.event == LogEvent.NET_REQUEST_FAILED.key }
+        assertEquals(LogLevel.NOTICE, failed.level)
+        assertEquals(JsonPrimitive("offline"), failed.fields["error"])
+        assertFalse(com.arcu.attnd.domain.ErrorBatcher.triggers(failed))
     }
 
     @Test
@@ -358,12 +403,20 @@ class LoggingTest {
     }
 
     @Test
-    fun levels_devAndDebugSessionsAreDebug_productionInfo() {
+    fun levels_devAndDebugSessionsAreDebug_productionErrorsOnDiskAndDebugCrumbsInMemory() {
         val session = DebugSession.start("D-7K3QX", 1_000L)
         assertEquals(LogLevel.DEBUG, DebugMode.level(dev = true, session = null, nowMs = 0))
-        assertEquals("breadcrumbs for production errors", LogLevel.INFO, DebugMode.level(dev = false, session = null, nowMs = 0))
+        assertEquals("production keeps errors on disk", LogLevel.ERROR, DebugMode.level(dev = false, session = null, nowMs = 0))
         assertEquals(LogLevel.DEBUG, DebugMode.level(dev = false, session = session, nowMs = 2_000))
-        assertEquals(LogLevel.INFO, DebugMode.level(dev = false, session = session, nowMs = 1_000 + DebugMode.DURATION_MS))
+        assertEquals(LogLevel.ERROR, DebugMode.level(dev = false, session = session, nowMs = 1_000 + DebugMode.DURATION_MS))
+        // As iOS LogPolicy: production captures debug+ in memory as breadcrumbs; nothing extra otherwise.
+        assertEquals(LogLevel.DEBUG, DebugMode.captureLevel(LogLevel.ERROR, breadcrumbs = true))
+        assertEquals(LogLevel.ERROR, DebugMode.captureLevel(LogLevel.ERROR, breadcrumbs = false))
+        assertEquals(LogLevel.DEBUG, DebugMode.captureLevel(LogLevel.DEBUG, breadcrumbs = true))
+        AppLog.setLevels(LogLevel.ERROR, breadcrumbs = true)
+        assertEquals(LogLevel.ERROR, AppLog.diskLevel)
+        assertEquals(LogLevel.DEBUG, AppLog.minLevel)
+        AppLog.setLevels(DebugMode.RELEASE_LEVEL, breadcrumbs = false)
         assertTrue(DebugMode.uploads(dev = true, session = null, nowMs = 0))
         assertFalse(DebugMode.uploads(dev = false, session = null, nowMs = 0))
         assertEquals("dev", DebugMode.reason(true))

@@ -63,6 +63,7 @@ import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventSearch
 import com.arcu.attnd.domain.Hearts
+import com.arcu.attnd.domain.ItemTiming
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.SearchKind
@@ -70,6 +71,7 @@ import com.arcu.attnd.domain.SearchQuery
 import com.arcu.attnd.domain.SearchResult
 import com.arcu.attnd.ui.SearchList
 import com.arcu.attnd.ui.SearchRequest
+import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.EmptyState
 import com.arcu.attnd.ui.components.HeartButton
 import com.arcu.attnd.ui.components.rememberNow
@@ -161,6 +163,7 @@ fun SearchSheet(
                         onLocationShown = onLocationShown,
                         onScheduleItemShown = onScheduleItemShown,
                         showHeader = false,
+                        updatesList = true,
                     )
                 }
                 return@Column
@@ -269,11 +272,22 @@ private fun ResultRow(bundle: EventBundle, result: SearchResult, onClick: () -> 
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         supportingContent = {
-            val line = listOfNotNull(EventSearch.detail(result, bundle).takeIf { it.isNotEmpty() }, result.timing?.label).joinToString(" · ")
+            val line = EventSearch.detail(result, bundle)
             if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         trailingContent = {
-            if (result.kind == SearchKind.SCHEDULE || result.kind == SearchKind.LOCATION) HeartButton(result.kind, result.id, name = result.title)
+            // As iOS: the Now / Next label (tinted) or Ended (secondary) as a caption, the heart, and a place's distance.
+            Column(horizontalAlignment = Alignment.End) {
+                result.timing?.let { timing ->
+                    Text(
+                        timing.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (timing == ItemTiming.ENDED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (result.kind == SearchKind.SCHEDULE || result.kind == SearchKind.LOCATION) HeartButton(result.kind, result.id, name = result.title)
+                if (result.kind == SearchKind.LOCATION) DistanceArrow(bundle.location(result.id)?.coordinate)
+            }
         },
     ) {
         Text(highlighted(result), maxLines = 2, overflow = TextOverflow.Ellipsis)

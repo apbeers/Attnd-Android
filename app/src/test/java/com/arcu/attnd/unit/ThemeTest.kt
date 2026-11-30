@@ -48,6 +48,7 @@ class ThemeTest {
         assertEquals(WHITE, ThemeContrast.onColor(c("#B23A1E"))) // server: a readable primary keeps white
         assertEquals(INK, ThemeContrast.onColor(c("#FFCC00"))) // server: a light fill gets dark text
         assertEquals(WHITE, ThemeContrast.onColor(c("#431F86")))
+        assertEquals("the dark brand: white is only 3.25:1", INK, ThemeContrast.onColor(c("#9D7BEA")))
         assertEquals("#120F22", ThemeContrast.hex(INK))
     }
 

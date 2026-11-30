@@ -39,11 +39,14 @@ data class DiagnosticsState(
     val uploadsSuspended: Boolean = false,
 ) {
     val debugMode: Boolean get() = dev || session != null
+
+    /** The log viewer's name: "Logs" in dev and local builds, "Recent logs" in production (debug mode too, as iOS). */
+    val viewerTitle: String get() = if (dev) "Logs" else "Recent logs"
 }
 
 /**
- * Debug mode, levels and uploads (docs/shared/logging.md §4). Production keeps `info` and above on the device and
- * uploads each warning or error with up to 50 records before it ([ErrorUploader], anonymous, ≤ 20 an hour),
+ * Debug mode, levels and uploads (docs/shared/logging.md §4). Production keeps errors on the device, the last 50
+ * `debug`+ records in memory, and uploads each warning or error with up to 50 records before it ([ErrorUploader], anonymous, ≤ 20 an hour),
  * until the user turns on debug logging for 10 minutes (a new random `D-XXXXX` code; everything uploads from
  * when it is turned on, nothing from before); the session's expiry is stored, so it ends on time across restarts. Dev builds keep one code per install and always log `debug` and upload; local
  * `debug` builds ([uploads] false) log `debug` too but never upload, like iOS's Xcode builds.
@@ -146,6 +149,7 @@ class DiagnosticsController(
     fun suspendUploads() {
         uploader.stop()
         errors.enabled = false
+        AppLog.setLevels(AppLog.diskLevel, breadcrumbs = false)
         sink.diag = null
         _state.value = _state.value.copy(uploadsSuspended = true)
     }
@@ -176,11 +180,12 @@ class DiagnosticsController(
 
     private fun apply(session: DebugSession?, stopUploads: Boolean = true) {
         val active = session?.takeIf { it.isActive(now()) }
-        AppLog.minLevel = DebugMode.level(dev, active, now())
         sink.diag = active?.code?.takeIf { !_state.value.uploadsSuspended }
         _state.value = _state.value.copy(session = active)
         expiryJob?.cancel()
         errors.enabled = !dev && uploads && active == null && !_state.value.uploadsSuspended
+        // Production outside debug mode: errors on disk, `debug`+ in memory as the error uploads' breadcrumbs.
+        AppLog.setLevels(DebugMode.level(dev, active, now()), breadcrumbs = errors.enabled)
         if (active != null) {
             if (!_state.value.uploadsSuspended) uploader.start(active, DebugMode.reason(dev))
             if (!dev) {

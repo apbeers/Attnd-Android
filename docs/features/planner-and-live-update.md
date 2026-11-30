@@ -95,20 +95,29 @@ the runtime is in `live/`.
   zone change (`LiveUpdateReceiver`). Next wake (`LiveFollow.nextWake`: the day's start / end / summary end, every
   followed and event entry's start / end, the gates, reminders, "leave by", urgent expiry, at least every 15 min while
   shown) as `AlarmManager.setWindow(RTC_WAKEUP, target − 5 min, 10 min)` (inexact, no exact-alarm permission).
-- **Reminders** (channel `reminders`, `LiveFollow.reminders`): each shown once (`PlanStore.remindersShown`: item id,
-  −location id for a place), when ≤ 5 min away, or up to 15 min late while the entry hasn't started (inexact alarms).
-  Own per-event setting (`PlanStore.reminders`, default = Follow on Lock Screen; the assistant's `reminders(on)`).
+- **Reminders** (channel `reminders`, `LiveFollow.reminders`, `LiveFollow.dueReminders`): none for items skipped
+  today; each shown once (`PlanStore.remindersShown`: item id, −location id for a place), when ≤ 5 min away
+  (`REMINDER_EARLY`), or up to 15 min late (`REMINDER_LATE`, a late inexact alarm) while the entry hasn't started, but
+  only when it was waiting at the last refresh (`PlanStore.remindersPending`), so a reminder whose time had already
+  passed when it appeared is never shown (iOS doesn't schedule it). The per-event setting is `PlanStore.reminders`
+  (default = Follow on Lock Screen; the assistant's `reminders(on)`).
 - **Urgent (API-011)**: the FCM data message is in `docs/api-and-push.md`; `LiveFollow.urgent` picks the block.
 
 ## Differences from the shared rules
 
 - **Gemini Nano still downloading**: the planner is offered, but plans come from My schedule and
   `PlanRequest.heuristic` alone (`buildPlan` skips the model) until it is AVAILABLE; iOS offers the planner only with
-  the model ready.
+  the model ready. Kept: Gemini Nano is downloaded on demand by AICore (DOWNLOADABLE / DOWNLOADING can last a while),
+  and the planner follows Ask Attnd's availability (`docs/features/assistant.md`), whose rule the plain-rules fallback
+  (shared §1) already covers.
 - **Stale text is not drawn**: `stale_text` is decoded and kept (`LiveContent.staleText`, `LiveFollow.staleAt`), but a
-  notification can't change itself when it goes stale; the ≥ 15 min wake-ups repost fresh content instead.
-- **No scheduled start, "tap to follow" notification or Start Now**: Android posts from an alarm in the background.
-- **No direction / distance fields** at all (iOS keeps them for older content).
-- **Reminders have their own setting** (default = Follow on Lock Screen) and may fire up to 15 min late; iOS ties them
-  to the notification opt-in and only schedules ones still ahead.
-- **Urgent clock skew** 10 min (iOS 5 min).
+  notification can't change itself when it goes stale; the ≥ 15 min wake-ups repost fresh content instead (platform).
+- **No scheduled start, "tap to follow" notification or Start Now**: iOS needs them because ActivityKit can't start an
+  activity from the background; Android posts from an alarm at `startAt`, and in the foreground both apps start at
+  once, so there is no lead left to skip (platform).
+- **A swiped-away Live Update stays away for the day** (`deleteIntent`, `PlanStore.liveDismissedOn`; turning Follow on
+  Lock Screen off and on brings it back); iOS starts a dismissed activity again on the next foreground visit. Kept:
+  Android's Live Update guidance asks apps to respect a dismissal.
+- **Reminder timing**: shown from inexact alarms up to 5 min early or, when it was waiting, up to 15 min late (no
+  exact-alarm permission); iOS schedules each at its time (platform).
+- **No direction / distance fields** at all (iOS only keeps them to decode older content).

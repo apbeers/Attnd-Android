@@ -437,4 +437,22 @@ class MyScheduleTest {
             com.arcu.attnd.domain.PlanConstraints(mealsDone = s.mealsCovered(bundle))).plan(now, "")
         assertTrue(plan.days.flatMap { it.entries.filterIsInstance<MealBreak>() }.isEmpty())
     }
+
+    @Test
+    fun proposalMovesATimedFoodPlaceToItsMealBreak() {
+        // Shared rule §6 (iOS testProposalMovesATimedFoodPlaceToItsMealBreak): a meal break at a place already
+        // in My schedule at another time moves it to the break; at the break's own start it is no change.
+        val s = MySchedule()
+        s.add(place(6), at = sat("16:00").toInstant())
+        val start = sat("12:00").toInstant()
+        val meal = MealBreak(MealKind.LUNCH, start, start.plusSeconds(45 * 60), 6)
+        val base = AssistantFixture.plan
+        val day = base.days[0]
+        val plan = base.copy(days = listOf(day.copy(entries = day.entries.filter { it !is MealBreak } + meal)) + base.days.drop(1))
+        val moved = s.proposal(plan, bundle).adds.filter { it.target == place(6) }
+        assertEquals(listOf(start), moved.map { it.at })
+        assertEquals(listOf(45), moved.map { it.minutes })
+        s.move(place(6), start)
+        assertTrue(s.proposal(plan, bundle).adds.none { it.target == place(6) })
+    }
 }

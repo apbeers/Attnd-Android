@@ -52,6 +52,7 @@ import com.arcu.attnd.domain.Event
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventNotification
 import com.arcu.attnd.domain.Hearts
+import com.arcu.attnd.domain.HomeUrgent
 import com.arcu.attnd.domain.JoinLinks
 import com.arcu.attnd.domain.PreviewPoll
 import com.arcu.attnd.domain.LiveUpdates
@@ -210,6 +211,11 @@ data class AppUiState(
     val unreadUpdates: Int = 0,
     /** The newest unread update (sent within 24 h, not dismissed), as a banner on the other tabs. */
     val updateBanner: EventNotification? = null,
+    /**
+     * API-011: the newest urgent announcement (≤ 12 h, not dismissed), which takes [updateBanner]'s place above
+     * every tab except Updates (iOS `UrgentUpdateBanner`); none in screenshot mode.
+     */
+    val urgentBanner: EventNotification? = null,
     /** One-shot request to select a location on the map ("Show on map", peek). */
     val mapFocusLocationId: Int? = null,
     /** Floating status pills not swiped away this session (iOS `EventStatusBadgeKind.all`); none in screenshot mode. */
@@ -231,7 +237,7 @@ data class AppUiState(
     val diagnostics: DiagnosticsState = DiagnosticsState(dev = false),
     /** The joined event's My schedule (Home's "Up next in my schedule"); null outside an event and in screenshot mode. */
     val mySchedule: MySchedule? = null,
-    /** Urgent announcements swiped off Home (per event; they stay in Updates). */
+    /** Urgent announcements dismissed on Home or from the urgent banner (per event; they stay in Updates). */
     val dismissedUrgentIds: Set<Int> = emptySet(),
     /** A change that can be undone from a snackbar ("Dismissed … · Undo"). */
     val undoToast: UndoToast? = null,
@@ -260,8 +266,6 @@ private data class LocalState(
     /** Status pills swiped away this session (`ended`, `refresh`, `instant`). */
     val dismissedBadges: Set<String> = emptySet(),
     val inAppBanner: InAppBanner? = null,
-    /** Per event: urgent announcements swiped off Home (loaded from prefs on first use). */
-    val dismissedUrgent: Map<Int, Set<Int>> = emptyMap(),
     val undoToast: UndoToast? = null,
 )
 
@@ -420,6 +424,11 @@ class EventViewModel(
                     state.dismissedUpdateBanners[eventId] ?: prefs.dismissedUpdateBanner(eventId),
                     Instant.now(),
                 ),
+                urgentBanner = if (screenshot != null || eventId == null) null else HomeUrgent.pick(
+                    notifications,
+                    planStore.dismissedUrgent(eventId),
+                    Instant.now(),
+                ),
                 mapFocusLocationId = navState.mapFocusLocationId,
                 statusBadges = StatusBadges.visible(badges, state.dismissedBadges),
                 allStatusBadges = badges,
@@ -438,7 +447,7 @@ class EventViewModel(
                 followLive = eventId != null && planStore.follows(eventId, hearts),
                 diagnostics = versions.third,
                 mySchedule = if (screenshot == null && eventId != null) schedule.schedule(eventId) else null,
-                dismissedUrgentIds = eventId?.let { state.dismissedUrgent[it] ?: prefs.homeUrgentDismissed(it) }.orEmpty(),
+                dismissedUrgentIds = eventId?.let { planStore.dismissedUrgent(it) }.orEmpty(),
                 undoToast = state.undoToast.takeIf { screenshot == null },
             )
         }
@@ -862,18 +871,39 @@ class EventViewModel(
         local.update { it.copy(dismissedUpdateBanners = it.dismissedUpdateBanners + (eventId to notificationId)) }
     }
 
-    /** Home's urgent card swiped away (iOS `dismissUrgentWithUndo`): hidden on Home, kept in Updates, with Undo. */
-    fun dismissUrgent(notificationId: Int) {
+    /**
+     * The urgent banner's ✕ or swipe (iOS `dismissUrgent`): gone from the banner and Home's urgent card (one set per
+     * event), and not shown again as the newest update's banner; it stays in Updates.
+     */
+    fun dismissUrgentBanner(notificationId: Int) {
         val eventId = uiState.value.bundle?.event?.id ?: return
-        setUrgentDismissed(eventId, notificationId, dismissed = true)
-        showUndo("Urgent update dismissed") { setUrgentDismissed(eventId, notificationId, dismissed = false) }
+        // One dismissed set with Home's card and the Live Update (`PlanStore.dismissedUrgent`).
+        planStore.dismissUrgent(eventId, notificationId)
+        dismissLatestUpdate(notificationId)
+        liveUpdates.requestRefresh()
     }
 
-    private fun setUrgentDismissed(eventId: Int, notificationId: Int, dismissed: Boolean) {
-        val current = local.value.dismissedUrgent[eventId] ?: prefs.homeUrgentDismissed(eventId)
-        val next = if (dismissed) current + notificationId else current - notificationId
-        prefs.setHomeUrgentDismissed(eventId, next)
-        local.update { it.copy(dismissedUrgent = it.dismissedUrgent + (eventId to next)) }
+    /**
+     * Home's urgent card swiped away (iOS `dismissUrgentWithUndo`): dismissed everywhere (Home, the Live Update's
+     * urgent mode, the update banner), kept in Updates, with Undo.
+     */
+    fun dismissUrgent(notificationId: Int) {
+        val eventId = uiState.value.bundle?.event?.id ?: return
+        val bannerBefore = local.value.dismissedUpdateBanners[eventId] ?: prefs.dismissedUpdateBanner(eventId)
+        planStore.dismissUrgent(eventId, notificationId)
+        dismissLatestUpdate(notificationId)
+        liveUpdates.requestRefresh()
+        showUndo("Urgent update dismissed") {
+            planStore.restoreUrgent(eventId, notificationId)
+            if (bannerBefore != notificationId) {
+                // The update banner as it was (iOS `restoreUrgent`).
+                prefs.setDismissedUpdateBanner(eventId, bannerBefore)
+                local.update {
+                    it.copy(dismissedUpdateBanners = if (bannerBefore == null) it.dismissedUpdateBanners - eventId else it.dismissedUpdateBanners + (eventId to bannerBefore))
+                }
+            }
+            liveUpdates.requestRefresh()
+        }
     }
 
     /** Shows the Undo snackbar for a change ([undo] runs when tapped). */

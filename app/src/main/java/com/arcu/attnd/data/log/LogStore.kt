@@ -20,13 +20,17 @@ class LogStore(private val dir: File, private val maxBytes: Long = DEFAULT_MAX_B
     private val previous = File(dir, "previous.jsonl")
     private var nextSeq: Long = -1
 
-    /** Assigns `seq` to [records], appends them and returns them with their `seq`. Never throws. */
+    /**
+     * Assigns `seq` to [records], appends those [toDisk] marks (all when null; production's breadcrumbs stay in memory)
+     * and returns every record with its `seq`. Never throws.
+     */
     @Synchronized
-    fun append(records: List<LogRecord>): List<LogRecord> {
+    fun append(records: List<LogRecord>, toDisk: List<Boolean>? = null): List<LogRecord> {
         if (records.isEmpty()) return emptyList()
         if (nextSeq < 0) nextSeq = lastSeq() + 1
         val sequenced = records.map { it.copy(seq = nextSeq++) }
-        val lines = sequenced.map { LogJson.encode(it) }
+        val lines = sequenced.filterIndexed { i, _ -> toDisk?.getOrNull(i) ?: true }.map { LogJson.encode(it) }
+        if (lines.isEmpty()) return sequenced
         try {
             dir.mkdirs()
             current.appendText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)

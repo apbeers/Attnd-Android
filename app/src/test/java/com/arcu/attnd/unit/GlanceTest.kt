@@ -2,6 +2,8 @@ package com.arcu.attnd.unit
 
 import com.arcu.attnd.domain.EventNotification
 import com.arcu.attnd.domain.Glance
+import com.arcu.attnd.domain.HomeUrgent
+import com.arcu.attnd.domain.NotificationPriority
 import com.arcu.attnd.domain.UnreadUpdates
 import com.arcu.attnd.unit.GlanceFixture.bundle
 import com.arcu.attnd.unit.GlanceFixture.now
@@ -101,9 +103,28 @@ class GlanceTest {
         assertNull(UnreadUpdates.banner(notifications, sat("11:00").toInstant(), null, now))
         // Dismissed: no banner (the older update doesn't take its place).
         assertNull(UnreadUpdates.banner(notifications, null, 21, now))
-        // 24 h after it was sent it is gone.
-        assertEquals(21, UnreadUpdates.banner(notifications, null, null, sun("11:00").toInstant())?.id)
-        assertNull(UnreadUpdates.banner(notifications, null, null, sun("11:01").toInstant()))
+        // Sent less than 24 h ago; exactly 24 h is over (shared with iOS).
+        assertEquals(21, UnreadUpdates.banner(notifications, null, null, sun("11:00").toInstant().minusSeconds(1))?.id)
+        assertNull(UnreadUpdates.banner(notifications, null, null, sun("11:00").toInstant()))
+    }
+
+    /**
+     * The urgent banner and Home's urgent card (shared with iOS `GlanceTests.testUnread_UrgentWindowAndClockSkew`): the
+     * newest urgent one of the last 12 h that wasn't dismissed; a send time less than 5 min ahead still counts.
+     */
+    @Test
+    fun urgent_windowAndClockSkew() {
+        fun urgent(id: Int, sent: java.time.OffsetDateTime) = EventNotification(id, "Urgent $id", "", sent, NotificationPriority.URGENT)
+        val list = listOf(
+            urgent(1, sat("09:00")), urgent(2, sat("13:00")), urgent(3, sat("01:00")),
+            EventNotification(4, "Normal", "", sat("13:30")), urgent(5, sat("14:10")),
+        )
+        assertEquals(2, HomeUrgent.pick(list, emptySet(), now)?.id)
+        assertEquals(1, HomeUrgent.pick(list, setOf(2), now)?.id)
+        assertNull(HomeUrgent.pick(list, setOf(1, 2), now))
+        assertEquals(7, HomeUrgent.pick(list + urgent(7, sat("14:05").minusSeconds(1)), emptySet(), now)?.id)
+        assertNull(HomeUrgent.pick(listOf(urgent(8, sat("14:05"))), emptySet(), now))
+        assertNull(HomeUrgent.pick(listOf(urgent(9, sat("02:00"))), emptySet(), now))
     }
 
     @Test

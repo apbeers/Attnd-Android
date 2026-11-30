@@ -79,8 +79,8 @@ class LogViewerSource(
 )
 
 /**
- * The on-device log viewer (logging spec §2): Options → About & support → "Logs" (dev builds and debug
- * mode) or "Recent logs" (production, what the ring buffer kept: warnings and errors). Filters by level,
+ * The on-device log viewer (logging spec §9): Options → About & support → "Logs" (dev and local builds) or
+ * "Recent logs" (production: the errors on disk, plus whatever a debug session captured). Filters by level,
  * category, text and errors only; the share action sends the filtered lines as a `.jsonl` file.
  */
 @Composable

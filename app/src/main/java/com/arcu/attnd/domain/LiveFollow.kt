@@ -16,7 +16,7 @@ enum class LiveSource { HEARTS, EVENT }
 /** API-011: an urgent organizer announcement shown front and centre for up to 12 h or until dismissed. */
 data class UrgentBlock(val id: Int, val title: String, val body: String, val sentAt: Instant) {
     fun isActive(now: Instant, dismissedId: Int?): Boolean =
-        id != dismissedId && now.isBefore(sentAt.plus(LiveFollow.URGENT_FOR)) && !now.isBefore(sentAt.minus(LiveFollow.CLOCK_SKEW))
+        id != dismissedId && now.isBefore(sentAt.plus(LiveFollow.URGENT_FOR)) && now.isAfter(sentAt.minus(LiveFollow.CLOCK_SKEW))
 }
 
 /** A place of My schedule at a time ("Dinner at Taco Row, 7:00 PM"; iOS `FollowPlace`). */
@@ -195,7 +195,8 @@ object LiveFollow {
     val DEFAULT_STALE: Duration = Duration.ofHours(1)
     val STALE_GRACE: Duration = Duration.ofMinutes(1)
     val URGENT_FOR: Duration = Duration.ofHours(12)
-    val CLOCK_SKEW: Duration = Duration.ofMinutes(10)
+    /** A send time less than this far in the future still counts (clock skew; iOS `UpdatesInbox.urgent`, Home's urgent card). */
+    val CLOCK_SKEW: Duration = Duration.ofMinutes(5)
 
     /** A position older than this isn't used. */
     val MAX_POSITION_AGE: Duration = Duration.ofMinutes(30)
@@ -700,4 +701,30 @@ object LiveFollow {
             .sortedWith(compareBy({ it.fireAt }, { it.itemId }, { it.locationId ?: 0 }))
             .take(MAX_REMINDERS)
     }
+
+    /**
+     * Which reminders to show now and which wait for an alarm (Android delivers them from inexact alarms,
+     * where iOS schedules each at its time). [reminders] are computed with `now − REMINDER_LATE`. Due: not
+     * shown yet, its entry not started, its time at most [REMINDER_EARLY] ahead, and either still ahead or
+     * passed by at most [REMINDER_LATE] while it was waiting ([pending]: the keys that waited at the
+     * last update), so a late alarm still delivers it. A reminder whose time had already passed when it
+     * appeared (an item hearted 10 min before its start) is never shown, as on iOS.
+     */
+    fun dueReminders(
+        reminders: List<PlannedReminder>,
+        now: Instant,
+        shown: Set<Int>,
+        pending: Set<Int>,
+    ): Pair<List<PlannedReminder>, List<PlannedReminder>> {
+        val open = reminders.filter { it.start.isAfter(now) && it.shownKey !in shown }
+        val (soon, later) = open.partition { !it.fireAt.isAfter(now.plus(REMINDER_EARLY)) }
+        val due = soon.filter { it.fireAt.isAfter(now) || it.shownKey in pending }
+        return due to later
+    }
+
+    /** A reminder is shown when its time is at most this far ahead (alarms are inexact). */
+    val REMINDER_EARLY: Duration = Duration.ofMinutes(5)
+
+    /** …or passed at most this long ago (a late alarm) while it was waiting and its entry hasn't started. */
+    val REMINDER_LATE: Duration = Duration.ofMinutes(15)
 }

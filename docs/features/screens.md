@@ -57,6 +57,10 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   `layoutsEnabled` (false in screenshot mode: always the built-in screens), `modelAvailable` and `hasSchedule` (plan
   and likes). `rememberSections(screen, bundle, now, subject, facts)` = `ScreenLayout.resolve`;
   `rememberLayoutSections(screen, bundle)` = `ScreenLayout.sections` before facts (iOS `layoutSections`).
+- **`within_walk`**: the place detail passes `ScreenFacts.withinWalk(distance)` (the attendee within 8 km of the
+  place, "here" included; no position or no coordinate = false; never in screenshot mode) to `rememberSections`
+  (`withinWalk`); the other screens have no subject at a distance. Test `ScreenLayoutTest.withinWalkFromTheDistance`
+  (iOS `testWithinWalkFromTheDistance`).
 
 ## The one renderer and the screens
 
@@ -69,8 +73,10 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   event info and the gear. `AssistantBlock.ComponentBlock` in a chat answer goes to the same `ScreenComponentView`.
 - **Home** (`HomeScreen.kt`): the `home` sections, no top app bar; taps open the item on its tab. Two columns on an
   expanded window and the tabletop glance: [`foldables.md`](foldables.md). Home's urgent card (`UrgentCard`,
-  `HomeUrgent.pick`): swiped sideways or TalkBack's Dismiss, hidden on Home (`DevicePrefs.homeUrgentDismissed`, per
-  event) with an **Undo** snackbar (`EventViewModel.showUndo` / `UndoToast`). The header line is `HomeHeaderText`.
+  `HomeUrgent.pick`): swiped sideways or TalkBack's Dismiss, dismissed everywhere with an **Undo** snackbar
+  (`EventViewModel.dismissUrgent` / `showUndo`, iOS `dismissUrgentWithUndo`): one dismissed set per event
+  (`PlanStore.dismissedUrgent`, iOS `dismissedUrgentIds`) hides it on Home, in the urgent banner and in the Live
+  Update's urgent mode, and the newest-update banner leaves it too; Undo brings all of them back. The header line is `HomeHeaderText`.
   While the Home layout places `update_banner`, `AttndApp` leaves out the fixed banner above Home.
 - **Place detail** (`LocationDetail.kt`): header with the photo + credit, category, name + heart, address, distance,
   now / next, tags, Show on map; `walk_map` = the small lite map with the route / dashed estimate and Directions
@@ -114,7 +120,7 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   the brand purple in `ui/theme/Color.kt` + `res/values/colors.xml`). Per appearance: primary → `primary` /
   `onPrimary`, `primaryContainer` (18 % / 32 % over the surface) and `surfaceTint`; secondary → `secondaryContainer`
   (34 % / 45 %, the server's `--color-brand-line`) and the soft card wash `LocalThemeSoft` (14 % / 24 %, the server's
-  `--color-brand-soft`; `themedElevatedCardColors()` on the assistant's item / place cards); tertiary → `tertiary` /
+  `--color-brand-soft`, iOS the same strength; `themedElevatedCardColors()` on the assistant's item / place cards); tertiary → `tertiary` /
   `tertiaryContainer` (18 % / 32 %) and `LocalThemeHighlight` (progress bars, `themedProgressColor`). On-colours:
   `ThemeContrast.onColor` (the WCAG rule, `INK` `#120F22`, `TEXT_MIN` 4.5); container text stays on-surface when
   readable (`readableOn`). Mixes round half to even like the server (`ThemeContrast.mix`). Without a theme only
@@ -130,25 +136,23 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
 - `StatusBadges.all` (`domain/Banners.kt`) builds the pills (`StatusBadge.Kind` ids `ended` / `refresh` /
   `instant`; refresh text `LiveUpdates.offlineNoticeText`, the preview phone's `PreviewPoll.showsCapsule`);
   `visible` filters `LocalState.dismissedBadges`; `afterRefreshChange` brings the refresh pill back. `StatusPills`
-  (`ui/components/Banners.kt`) overlays them top-centre of the tab content in `AttndApp`. `is_demo` is still decoded,
-  never shown.
+  (`ui/components/Banners.kt`) draws them top-centre of the tab content in `AttndApp`: on Home and the list tabs
+  above the content, taking their height (`StatusBadges.reservesSpace`, iOS's top inset, so they never cover a
+  first row; the content below no longer pads for the status bar); over the map they float. `is_demo` is still
+  decoded, never shown.
 - `SwipeUpToDismiss` (`ui/components/Banners.kt`) applies `SwipeDismissRule` in dp; a fling's predicted end is the
   release point plus 0.2 s of its velocity (`FLING_PROJECTION_S`, iOS's predicted end); Reduce Motion = the
   animator duration scale 0 (`rememberReduceMotion`); TalkBack gets "Dismiss". Tests `BannersTest`.
 - **In-app banner** (`InAppBanner`, `InAppBannerCard`): an organizer update pushed while the app is started
-  (`AndroidLogSink.isForeground`) is posted silently (`setSilent`, the shade keeps it; urgent pushes keep their system
-  alert) and shown through `AppGraph.inAppBanners`; `ui.banner` is logged.
+  (`AndroidLogSink.isForeground`) is posted silently (`setSilent`, the shade keeps it, no heads-up or sound) and
+  shown through `AppGraph.inAppBanners`; an urgent push too (`LiveNotifications.showUrgent(silent)`, the red card for
+  10 s, `InAppBanner.urgent`); `ui.banner` is logged.
 
 ## Differences from the shared rules
 
-- **`within_walk` is never set** (`ScreenFacts.State.withinWalk` stays false): a layout condition `within_walk` is
-  false on Android, `not:within_walk` true. iOS sets it on the place detail; not ported yet.
-- **Pills take no layout space**: they overlay the top of every tab (no reserved inset as on iOS's list tabs), so a
-  list's first row can sit under a pill until it is swiped away.
-- **Material colour slots**: Material 3 needs on-colours and containers for every role, so Android computes them
-  (the WCAG rule above); iOS only tints. The card wash is a mix over the surface (14 % / 24 %) instead of iOS's
-  12 % overlay.
-- **Urgent pushes keep the system alert** while the in-app banner shows (Android's urgent channel is a heads-up
-  channel); iOS suppresses the system banner for every push while active.
-- **Home's urgent card** keeps its own dismissed set (`homeUrgentDismissed`); on iOS dismissing it also dismisses the
-  urgent banner (they share the dismissed urgent ids).
+- **Material container colours**: Material 3 has a container and an on-container colour for every role (navigation
+  indicators, selected chips, tonal buttons), so Android fills `primaryContainer`, `secondaryContainer` and
+  `tertiaryContainer` from the theme with readable text (`readableOn`); SwiftUI has no such roles, so iOS sets only
+  the tint, the on-tint colour, the wash and the highlight. Text on the tint follows the same WCAG rule on both.
+- **Over the map the pills don't move the map's chips down** (iOS shifts them by the pills' height); the map's own
+  layout is the map's.

@@ -27,6 +27,14 @@ class LogRedactionTest {
     }
 
     @Test
+    fun apiPath_isRelativeToTheApiRoot_asIos() {
+        assertEquals("events/{id}/bundle/", Redact.apiPath("https://attnd.app/api/v2/events/5/bundle/?x=1"))
+        assertEquals("events/nearby/", Redact.apiPath("https://attnd.app/api/v2/events/nearby/?lat=41.88&lng=-87.63"))
+        assertEquals("diagnostics/logs/", Redact.apiPath("https://attnd.app/api/v2/diagnostics/logs/"))
+        assertEquals("/api/app-status/", Redact.apiPath("https://attnd.app/api/app-status/?platform=android"))
+    }
+
+    @Test
     fun text_onlyLengthsInProduction_textInDevBuilds() {
         assertEquals(mapOf("query_len" to 12), Redact.textFields("query", "tacos tonite", allowText = false))
         assertEquals(mapOf("query_len" to 12, "query" to "tacos tonite"), Redact.textFields("query", "tacos tonite", allowText = true))
@@ -54,7 +62,9 @@ class LogRedactionTest {
 
     @Test
     fun message_isCut() {
-        assertTrue(Redact.message("a ".repeat(2_000)).length <= 1_001)
+        // 2,000 characters, as iOS (+ the ellipsis); a string field 500.
+        assertTrue(Redact.message("a ".repeat(2_000)).length <= 2_001)
+        assertEquals(500, (Redact.fields(mapOf("note" to "b ".repeat(450)))["note"] as String).length)
     }
 
     @Test
@@ -73,6 +83,22 @@ class LogRedactionTest {
         assertEquals("0123456789abcdef", out["req_id"])
         assertFalse(Redact.isSensitiveKey("text_len"))
         assertTrue(Redact.isSensitiveKey("live_activity_token"))
+    }
+
+    /** The same cases as iOS `LogCatalogueTests.testSensitiveKeys` (word-wise, as the server's `records._sensitive`). */
+    @Test
+    fun sensitiveKeys_sharedCases() {
+        for (key in listOf("push_token", "pushToken", "device_id", "deviceId", "support_code", "email", "api_key", "jwt", "authorization")) {
+            assertTrue(key, Redact.isSensitiveKey(key, allowText = true))
+        }
+        assertTrue(Redact.isSensitiveKey("query", allowText = false))
+        assertTrue(Redact.isSensitiveKey("text", allowText = false))
+        assertFalse(Redact.isSensitiveKey("query", allowText = true))
+        for (key in listOf("query_len", "token_count", "tokens_in", "status", "req_id", "path", "has_push_token", "has_live_activity_token")) {
+            assertFalse(key, Redact.isSensitiveKey(key, allowText = false))
+        }
+        assertEquals(listOf("push", "token"), Redact.words("pushToken"))
+        assertEquals(mapOf("query_len" to 5), Redact.fields(mapOf("query" to "tacos", "query_len" to 5), allowText = false))
     }
 
     @Test
@@ -94,7 +120,7 @@ class LogRedactionTest {
     fun redactionFollowsTheCatalogue() {
         val redaction = LogCatalogueTest.catalogue()["redaction"]!!.jsonObject
         assertEquals(redaction["flag_prefixes"]!!.jsonArray.map { it.jsonPrimitive.content }, Redact.FLAG_PREFIXES)
-        // Every key the catalogue calls sensitive is dropped here too (the app drops a few more).
+        // Every key the catalogue calls sensitive is dropped here too (the catalogue's list, as iOS and the server).
         redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.forEach { assertTrue(it, Redact.isSensitiveKey(it)) }
         assertEquals(LogCatalogue.SENSITIVE_KEYS.toSet(), redaction["sensitive_keys"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
     }

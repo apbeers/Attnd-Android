@@ -22,7 +22,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The app's [LogSink] (record v2): `android.util.Log` with the tag `Attnd/<cat>`, plus the ring buffer
- * ([LogStore]) written by one background thread, so callers never touch the disk. Also keeps two parts of
+ * ([LogStore]) written by one background thread, so callers never touch the disk. Only records at
+ * [AppLog.diskLevel] and above go to logcat and the disk; the rest (production's breadcrumbs) only get their `seq`
+ * and go to [onRecords]. Also keeps two parts of
  * [LogContext] current: foreground/background (started activities) and the network (`wifi` / `cell` / `none` /
  * `other`); and maps `Trace` sections.
  */
@@ -62,7 +64,10 @@ class AndroidLogSink(
     /** Records dropped because the writer fell behind (reported as `logging.dropped`). */
     private val dropped = java.util.concurrent.atomic.AtomicInteger(0)
 
-    private val queue = LinkedBlockingQueue<LogRecord>(QUEUE_CAPACITY)
+    /** A record and whether it is kept on disk (decided when it was logged). */
+    private class Queued(val record: LogRecord, val toDisk: Boolean)
+
+    private val queue = LinkedBlockingQueue<Queued>(QUEUE_CAPACITY)
     private val writer = Thread({ writeLoop() }, "attnd-log-writer").apply {
         isDaemon = true
         priority = Thread.MIN_PRIORITY
@@ -124,27 +129,28 @@ class AndroidLogSink(
     override fun monoMs(): Long = SystemClock.elapsedRealtime()
 
     override fun write(record: LogRecord) {
-        Log.println(priority(record.level), record.cat.tag, "${record.event} ${record.msg}")
+        val toDisk = record.level >= AppLog.diskLevel
+        if (toDisk) Log.println(priority(record.level), record.cat.tag, "${record.event} ${record.msg}")
         // Never block the caller: when the writer falls far behind, newer records are dropped.
-        if (!queue.offer(record)) dropped.incrementAndGet()
+        if (!queue.offer(Queued(record, toDisk))) dropped.incrementAndGet()
     }
 
     /** Writes everything queued now, on the calling thread (the crash handler, before the process dies). */
     fun flushBlocking() {
-        val pending = ArrayList<LogRecord>()
+        val pending = ArrayList<Queued>()
         queue.drainTo(pending)
-        store.append(pending)
+        store.append(pending.map { it.record }, pending.map { it.toDisk })
     }
 
     private fun writeLoop() {
-        val batch = ArrayList<LogRecord>(64)
+        val batch = ArrayList<Queued>(64)
         while (true) {
             try {
                 val first = queue.poll(30, TimeUnit.SECONDS) ?: continue
                 batch += first
                 queue.drainTo(batch, 499)
-                val sequenced = store.append(batch)
-                val written = batch.size
+                val sequenced = store.append(batch.map { it.record }, batch.map { it.toDisk })
+                val written = batch.count { it.toDisk }
                 batch.clear()
                 onWritten?.invoke(written)
                 onRecords?.invoke(sequenced)

@@ -56,7 +56,7 @@ class DevicePrefs(context: Context) {
      * phone gets its own): the stored one while it is from this calendar month, else a new random one. Never
      * derived from [deviceId]; only ever sent with log uploads.
      */
-    fun anonId(month: YearMonth = YearMonth.now()): String = synchronized(this) {
+    fun anonId(month: YearMonth = AnonId.month()): String = synchronized(this) {
         val stored = identity.getString(KEY_ANON_ID, null)?.let { id ->
             identity.getString(KEY_ANON_MONTH, null)?.let { AnonId.Stored(id, it) }
         }
@@ -145,8 +145,8 @@ class DevicePrefs(context: Context) {
     fun dismissedUpdateBanner(eventId: Int): Int? =
         prefs.getInt("$KEY_UPDATE_BANNER$eventId", NO_EVENT).takeIf { it != NO_EVENT }
 
-    fun setDismissedUpdateBanner(eventId: Int, notificationId: Int) =
-        prefs.edit { putInt("$KEY_UPDATE_BANNER$eventId", notificationId) }
+    fun setDismissedUpdateBanner(eventId: Int, notificationId: Int?) =
+        prefs.edit { if (notificationId == null) remove("$KEY_UPDATE_BANNER$eventId") else putInt("$KEY_UPDATE_BANNER$eventId", notificationId) }
 
     // ── Planner, Live Update, onboarding (per event) ──────────────────────────
 
@@ -207,7 +207,12 @@ class DevicePrefs(context: Context) {
 
     fun setDismissedUrgent(eventId: Int, notificationId: Int) = prefs.edit { putInt("$KEY_URGENT_DISMISSED$eventId", notificationId) }
 
-    /** Urgent announcements swiped off Home (ids; the Live Update's own Dismiss is [dismissedUrgent]). */
+    fun clearDismissedUrgent(eventId: Int) = prefs.edit { remove("$KEY_URGENT_DISMISSED$eventId") }
+
+    /**
+     * Dismissed urgent announcements (ids; Home's card and, since Nov 29, 2026, the Live Update's Dismiss). The
+     * older single id [dismissedUrgent] is still read (`PlanStore.dismissedUrgent` joins both).
+     */
     fun homeUrgentDismissed(eventId: Int): Set<Int> =
         prefs.getString("$KEY_HOME_URGENT$eventId", null).orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
 
@@ -219,6 +224,13 @@ class DevicePrefs(context: Context) {
     fun remindersShown(eventId: Int): String? = prefs.getString("$KEY_REMINDERS$eventId", null)
 
     fun setRemindersShown(eventId: Int, value: String) = prefs.edit { putString("$KEY_REMINDERS$eventId", value) }
+
+    /** Reminders waiting for their time at the last Live Update refresh (comma-separated keys). */
+    fun remindersPending(eventId: Int): String? = prefs.getString("$KEY_REMINDERS_PENDING$eventId", null)
+
+    fun setRemindersPending(eventId: Int, value: String) = prefs.edit {
+        if (value.isEmpty()) remove("$KEY_REMINDERS_PENDING$eventId") else putString("$KEY_REMINDERS_PENDING$eventId", value)
+    }
 
     /** Whether the onboarding tour was shown (or skipped) for an event. */
     fun onboardingSeen(eventId: Int): Boolean = prefs.getBoolean("$KEY_ONBOARDING$eventId", false)
@@ -320,6 +332,7 @@ class DevicePrefs(context: Context) {
         private const val KEY_URGENT = "urgent_"
         private const val KEY_URGENT_DISMISSED = "urgent_dismissed_"
         private const val KEY_REMINDERS = "reminders_shown_"
+        private const val KEY_REMINDERS_PENDING = "reminders_pending_"
         private const val KEY_ONBOARDING = "onboarding_seen_"
         private const val KEY_PERMISSION_ASKED = "permission_asked_"
         private const val KEY_PLAN_HISTORY = "plan_history_"

@@ -53,8 +53,19 @@ class WalkingTest {
     fun routeLongerThan2point5TimesTheStraightLine_isRejected() {
         assertTrue(Walking.accept(2500.0, 1000.0))
         assertFalse(Walking.accept(2501.0, 1000.0))
-        assertTrue(Walking.accept(40.0, 0.5))
         assertFalse(Walking.accept(Double.NaN, 1000.0))
+        // Shared with iOS (`WalkTime.acceptsRoute`): a zero-length route is no route; the straight line counts as ≥ 1 m.
+        assertFalse(Walking.accept(0.0, 1000.0))
+        assertFalse(Walking.accept(0.0, 0.0))
+        assertTrue(Walking.accept(2.5, 0.5))
+        assertFalse(Walking.accept(40.0, 0.5))
+        val a = GeoPoint(41.8800, -87.6300)
+        val b = GeoPoint(41.8861, -87.6218)
+        val route = WalkRoute(900.0, 720, listOf(a, b), isEstimate = false)
+        assertTrue(Walking.accept(route, Geo.distanceMeters(a, b)))
+        assertFalse(Walking.accept(route.copy(durationSeconds = 0), Geo.distanceMeters(a, b)))
+        assertFalse(Walking.accept(route.copy(points = listOf(a)), Geo.distanceMeters(a, b)))
+        assertFalse(Walking.accept(route.copy(isEstimate = true), Geo.distanceMeters(a, b)))
     }
 
     @Test

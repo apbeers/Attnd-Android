@@ -183,4 +183,28 @@ class AssistantFlowTest {
         assertEquals(com.arcu.attnd.domain.WhyNotReason.InPlan, why?.reason)
         assertTrue(com.arcu.attnd.domain.PlanShare.planLink(day, bundle).contains("/p/"))
     }
+
+    @Test
+    fun typedSwapAndSequence_becomeProposalsBeforeTheRouter() {
+        // As iOS `submit`: swap, then sequence, then the router (AssistantController.submit uses this).
+        fun command(text: String, c: com.arcu.attnd.domain.AssistantContext = ctx(), forced: TurnPath? = null) =
+            com.arcu.attnd.ui.assistant.AssistantController.planCommand(text, c, forced)
+        val swap = command("swap the next thing") as com.arcu.attnd.domain.SwapCommand.Proposal
+        assertEquals(com.arcu.attnd.domain.ProposalKind.REPLACE, swap.proposal.kind)
+        assertEquals(109, swap.proposal.target)
+        assertEquals(
+            com.arcu.attnd.domain.SwapCommand.Message(AssistantRouter.NO_PLAN_TEXT),
+            command("swap the next thing", ctx(plan = null)),
+        )
+        val sequence = command("Let's do music, food, then more music", ctx(hearts = Hearts.NONE, plan = null))
+            as com.arcu.attnd.domain.SwapCommand.Proposal
+        assertEquals(com.arcu.attnd.domain.ProposalKind.SEQUENCE, sequence.proposal.kind)
+        // The router's: "with / for" swaps, searches, questions; a forced Search / Ask turn never.
+        assertNull(command("swap Juniper Lane for Kolache masterclass"))
+        assertNull(command("tacos"))
+        assertNull(command("where can I get something vegetarian?"))
+        assertNull(command("swap the next thing", forced = TurnPath.ASK))
+        assertNull(command("music, food, then more music", forced = TurnPath.SEARCH))
+        assertNotNull(command("music, food, then more music", ctx(hearts = Hearts.NONE, plan = null), forced = TurnPath.PLAN))
+    }
 }

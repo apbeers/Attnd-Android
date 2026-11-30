@@ -319,7 +319,7 @@ class MySchedule(entries: List<ScheduleEntry> = emptyList()) {
     /**
      * One list §2: a plan (the planner's result, an edit's re-solve, a version, a sequence, a shared plan)
      * as edits to My schedule. Adds: its items not in My schedule (with the planner's reason) and its meal
-     * breaks with a place not there at that time. Removes: on the plan's days, entries the planner added
+     * breaks with a place not there at the break's start (a timed place moves to it). Removes: on the plan's days, entries the planner added
      * that the plan no longer has, and anything in [explicit] (the request asked: "drop the BBQ"); never
      * what the person added unasked. Null plan: nothing.
      */
@@ -338,8 +338,8 @@ class MySchedule(entries: List<ScheduleEntry> = emptyList()) {
         val meals = plan.days.flatMap { day -> day.entries.filterIsInstance<MealBreak>() }
         for (meal in meals) {
             val locationId = meal.locationId ?: continue
-            // A place is in My schedule once: a meal at a place that already has a time keeps that time.
-            if (entry(ScheduleEntryKind.PLACE, locationId)?.at != null) continue
+            // A place is in My schedule once: a saved place gets the break's time, a timed one moves to it.
+            if (entry(ScheduleEntryKind.PLACE, locationId)?.at == meal.start) continue
             if (adds.any { it.target == ScheduleTarget.place(locationId) }) continue
             adds += ScheduleProposal.Add(ScheduleTarget.place(locationId), at = meal.start, minutes = mealMinutes(meal), reason = meal.kind.label, meal = meal.kind)
         }

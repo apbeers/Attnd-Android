@@ -101,9 +101,7 @@ class AssistantBlocksTest {
         assertEquals(Dispatch.Executed(ActionOutcome.Done(), AssistantAction(ActionName.PLAN_UNDO)), dispatcher.dispatch(edit, context, ActionSource.RULES))
         assertEquals(Dispatch.Rejected("no plan"), dispatcher.dispatch(edit, context.copy(hasPlan = false), ActionSource.RULES))
         assertEquals(Dispatch.Rejected("needs location"), dispatcher.dispatch(AssistantAction(ActionName.NEAR_ME), context, ActionSource.MODEL))
-        assertEquals(Dispatch.Rejected("not in the App Clip"), dispatcher.dispatch(edit, context.copy(isAppClip = true), ActionSource.RULES))
-        assertTrue(dispatcher.dispatch(like, context.copy(isAppClip = true), ActionSource.RULES) is Dispatch.Executed)
-        assertEquals(listOf("reminders", "reminders", "like", "plan_edit", "like"), ran)
+        assertEquals(listOf("reminders", "reminders", "like", "plan_edit"), ran)
     }
 
     @Test

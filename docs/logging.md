@@ -47,7 +47,9 @@ Diagnostics. This doc says how Android implements them and where it differs.
   `class.method(File.kt:line)`, obfuscated in release builds}. Every `catch` logs, rethrows, or says
   `// Not logged: <reason>` / `// Logged by …` (`LogLintTest`).
 - **Sink** (`data/log/AndroidLogSink.kt`): logcat (tag `Attnd/<cat>`), `state` fg / bg and `net`, and one background
-  writer thread → `LogStore`; records dropped because the writer fell behind are reported as `logging.dropped`.
+  writer thread → `LogStore`; records dropped because the writer fell behind are reported as `logging.dropped`. Only
+  records at `AppLog.diskLevel`+ go to logcat and the disk; the rest (production's breadcrumbs) only get their `seq`
+  (`LogStore.append(records, toDisk)`) and go to the error uploader.
 - **Ring buffer** (`data/log/LogStore.kt`): `filesDir/logs/current.jsonl` + `previous.jsonl`, ~2 MB in total (the
   current file becomes the previous one past half), newest kept; `seq` assigned here, continuing across restarts; v1
   lines still decode.
@@ -56,30 +58,35 @@ Diagnostics. This doc says how Android implements them and where it differs.
   `net` (the sink), `event_id` (the joined event), `screen` (EventViewModel: tab / sheet / `location` /
   `schedule_item`), `req_id` (`LogContext.request`, a `ThreadContextElement` around each `AttndApi.exchange`),
   `session_id` (16 hex per launch), `anon_id`, `diag`.
-- **`anon_id`** (`AnonId.resolve`, `DevicePrefs.anonId()`): stored in the non-backed-up `attnd_device` file,
-  re-checked when the app goes to the background.
+- **`anon_id`** (`AnonId.resolve`, `AnonId.month` = the UTC month, `DevicePrefs.anonId()`): stored in the
+  non-backed-up `attnd_device` file, re-checked when the app goes to the background.
 
 ## Redaction (`Redact`, `domain/LogRedaction.kt`)
 
 Call sites log `Redact.textFields` (`query_len`; dev builds may add `query`, cut to 200 characters and masked).
-Sensitive keys are dropped (substring match, also `auth_header`, `integrity`, `signature`, `cert`) except the
-catalogue's `has_*` boolean flags (`Redact.FLAG_PREFIXES`); text has emails, bearer tokens, JWTs, preview tokens in
-join links (API-026), UUIDs and long token-like strings masked (messages ≤ 1,000 characters); `Redact.path` turns URLs
-into templates with the API version (`/api/v2/events/{id}/bundle/`, no host or query); `Redact.coordinate` rounds to
-0.01°.
+Sensitive keys are dropped as iOS and the server do (`Redact.isSensitiveKey`: the catalogue's `SENSITIVE_KEYS` as a
+word of the key, `Redact.words`, plus its `TEXT_KEYS` unless `AppLog.allowText`; length words and the catalogue's
+`has_*` boolean flags kept); text has emails, bearer tokens, JWTs, preview tokens in join links (API-026), UUIDs and
+long token-like strings masked (messages ≤ 2,000 characters, string fields ≤ 500); `Redact.path` turns URLs into
+templates (`/api/v2/events/{id}/bundle/`, no host or query) and `Redact.apiPath` makes an API call's relative to the
+API root (`events/{id}/bundle/`); `Redact.coordinate` rounds to 0.01°.
 
 ## Request ids (`data/api/AttndApi.kt`)
 
-Every call (`AttndApi.exchange`) sends a new 16-hex `X-Request-Id` (also on the 401 retry, logged as
+Every call (`AttndApi.exchange`) sends a new 32-hex `X-Request-Id` (also on the 401 retry, logged as
 `net.request.retry`) and, during a debug session, `X-Diag-Session`; it logs `net.request.started` / `finished` /
-`failed` (`error` from `AppLog.errorKind`: timeout / offline / dns / tls / …). `AttndApi.callListener` feeds the perf
-counts. Diagnostics uploads are not logged themselves (`quiet`).
+`failed` (`error` from `AppLog.requestErrorKind`: timeout / offline / dns / tls / …; a host that can't be resolved
+while `LogContext.net` is `none` is `offline`, since HttpURLConnection fails that way offline). `failed` is `debug` when
+cancelled, `notice` when offline and `warning` otherwise (`AppLog.requestFailedLevel`, as iOS), so a venue without
+signal starts no error uploads. The logged `path` is `Redact.apiPath`. `AttndApi.callListener` feeds the perf counts
+(`ApiCall.attempt`). Diagnostics uploads are not logged themselves (`quiet`).
 
 ## Levels and debug mode (`DebugMode`, `DiagnosticsController`)
 
 - `BuildConfig.DEV` (dev and debug builds) → `debug`, one persistent debug code per install (`DebugSession.permanent`),
   continuous upload (`reason: "dev"`) in dev builds only: local `debug` builds never upload (`BuildConfig.UPLOAD_LOGS`).
-- Release → `info` and above kept (`DebugMode.RELEASE_LEVEL`) and error uploads, until Options → About & support →
+- Release → errors kept on disk (`DebugMode.RELEASE_LEVEL`), `debug`+ captured in memory as breadcrumbs
+  (`DebugMode.captureLevel`, `AppLog.setLevels`) and error uploads, until Options → About & support →
   **Turn on debug logging for 10 minutes** (`DebugMode.newCode`, countdown `DebugSession.remainingText`, Turn off):
   `debug` and everything uploaded from `DebugSession.uploadFromMs` (the moment it was turned on). The session is
   stored as `code|start|expiry` and ends on time across restarts.
@@ -91,16 +98,23 @@ counts. Diagnostics uploads are not logged themselves (`quiet`).
   `uploadFromMs`, ≤ 500 per batch and ≤ 1 MB of raw JSON (`LogUpload.batches`), gzip, every ~10 s (debug mode) /
   ~30 s or 200 records (dev) and on background (a final flush 1.5 s after debug mode ends).
 - **Production** (`data/log/ErrorUploader.kt`, release builds outside debug mode and screenshot mode): `ErrorBatcher`
-  keeps the last 50 written records and, on a trigger (warning+, not the `logging` category), queues them as crumbs
-  with it (≤ 500 pending, oldest dropped first); uploads are debounced 4 s (`ErrorUploader.DEBOUNCE_MS`); the hourly
-  budget (`ErrorUploadBudget`, a fixed window from the first upload, stored as `start|count`) is spent only when the
-  server answers.
-- Both: `429` / `503` wait for `Retry-After` (`LogUpload.retryAfterMs`, 1 s to 1 h), `400` / `413` drop the batch,
-  other failures keep it and back off 60 s (`LogUpload.BACKOFF_MS`).
+  keeps the last 50 captured records at `debug`+ and, on a trigger (warning+, not the `logging` category), queues
+  them as crumbs with it (≤ 300 pending, the newest kept); uploads are debounced 2 s (`ErrorUploader.DEBOUNCE_MS`),
+  then go one after the other as uploads of at most 51 entries (`ErrorBatcher.takeUpload`, `MAX_UPLOAD_ENTRIES`): the
+  oldest error with its crumbs, plus the next errors while they fit whole. Each upload is one of the hour's 20
+  (`ErrorUploadBudget`, a sliding hour of send times, stored comma-separated), spent when it is sent; what the hour
+  can't take is dropped (`logging.dropped`, `reason: "rate"`). An upload over the size limit loses its oldest crumbs.
+  A `400` / `413` drops that upload with `logging.upload.failed` (warning, `error: "rejected"`; the `logging` category
+  never triggers an upload) and the rest still go; a `429` / `503` sets a not-before time from `Retry-After`
+  (`LogUpload.retryAfterMs`, 1 s to 1 h) and ends the burst; a failure ends it too (not retried: the error stays on
+  disk). An accepted one logs `logging.breadcrumbs`.
+- Session uploads: `429` / `503` wait for `Retry-After`, `400` / `413` drop the batch, other failures keep it and back
+  off 60 s (`LogUpload.BACKOFF_MS`).
 
 ## Log viewer (`ui/screens/LogViewerScreen.kt`)
 
-From About & support: "Logs" (dev builds, debug mode) or "Recent logs" (production: what the ring buffer kept);
+From About & support (`DiagnosticsState.viewerTitle`): "Logs" (dev and local builds) or "Recent logs" (production,
+debug mode included: the errors on disk, plus whatever a debug session captured);
 filters errors only / level / category / text (`LogFilter`), newest first, tap for fields; Share writes the filtered
 lines to `cacheDir/log-exports/*.jsonl` and sends it through `FileProvider` `<package>.logs`.
 
@@ -108,7 +122,8 @@ lines to `cacheDir/log-exports/*.jsonl` and sends it through `FileProvider` `<pa
 
 - `android.os.Trace` sections through `AppLog.section` / `asyncSection` (the sink's `beginSection`), plus
   `perf.signpost` with `ms`: `launch` (process start / onCreate → first committed frame, `data/log/LaunchTiming.kt`),
-  `bundle_fetch` (`EventRepository`), `planner` (`PlannerController`), `map_first_render` (`MapScreen`).
+  `bundle_fetch` (`EventRepository`, with `bundle_decode`, `bundle_save` and `bundle_apply` inside it), `search_index`
+  (`EventViewModel`), `planner` (`PlannerController`), `map_first_render` (`MapScreen`).
 - `data/log/MainThreadWatchdog.kt` (debug and dev builds, foreground only; `HangRule` 50 ms ping, > 100 ms stall)
   logs `perf.hang` with the running section.
 
@@ -125,7 +140,7 @@ dropped after 7 days.
 
 `PerfRecorder` adds each count to the usage batch and logs it as `perf.metric`; `PerfMetric` has the exact bucket
 labels. `perf_launch_cold` / `_warm` only into an event; `perf_api_error` from `AttndApi.callListener` (diagnostics
-uploads excluded); `perf_push_refresh_delay` from the push received to the bundle applied; `perf_live_start_fail`
+uploads and the first 401 excluded); `perf_push_refresh_delay` from the push received to the bundle applied; `perf_live_start_fail`
 (`denied` / `disabled` / `error`, once until it posts again); `perf_planner_ms` (the `Planner` run only);
 `perf_map_first_render` (first composition → `onMapLoaded`). Counts outside an event wait for the next one (≤ 50).
 
@@ -150,17 +165,7 @@ Baseline Profile, `map.tiles.error`.
 
 ## Differences from the shared rules
 
-- **Production keeps `info`+ on disk, and breadcrumbs are the last 50 `info`+ records** (iOS: errors on disk, `debug`+
-  crumbs in memory). Android reads crumbs from what it writes, so the release level decides both.
-- **`net.request.failed` is always a warning**, also offline or cancelled, so a venue without signal starts error
-  uploads (iOS logs it at `notice` / `debug`). The uploads then fail offline and wait 60 s; the budget is spent only
-  when the server answers.
-- **`anon_id` changes at the month end in the device's time zone** (`YearMonth.now()`), not UTC.
-- **Error uploads can exceed the server's 51 entries**: everything pending goes in one batch of up to 500, the server
-  answers `413` to more than 51, and Android drops the batch. Only a single error with its crumbs is sure to arrive.
-- **A failed error upload is kept and retried** after 60 s (iOS drops it).
-- **The viewer says "Logs" during debug mode** in production (iOS keeps "Recent Logs").
-- **Trace sections**: no `bundle_apply`, `bundle_save` or `search_index`.
-- **`perf_api_error`** also counts the first 401 before a re-attest (iOS skips it); `perf_live_start_fail` has
-  `denied` where iOS has `limit`.
-- **Path templates** keep the API prefix (`/api/v2/events/{id}/bundle/`; iOS logs `events/{id}/bundle/`).
+- **`perf_live_start_fail` has `denied`** (notifications not allowed, so the Live Update can't post) where iOS has
+  `limit` (ActivityKit's limit on running activities): each platform's own way to fail.
+- **Crash reports** come from `ApplicationExitInfo` at the next launch (kinds `crash`, `anr`, `low_memory`, `exit`;
+  ≤ 20 per request); no MetricKit kinds (`hang`, `cpu`, `disk_write`, `launch`).

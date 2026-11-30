@@ -63,6 +63,12 @@ object StatusBadges {
         }
     }
 
+    /**
+     * Whether the pills take layout space on [tab] (iOS `eventStatusBanners(reservesSpace:)`): on Home and the list
+     * tabs they sit above the content, so they never cover its first row; over the map they float.
+     */
+    fun reservesSpace(tab: EventTab): Boolean = tab != EventTab.MAP
+
     /** The pills not swiped away this session. */
     fun visible(badges: List<StatusBadge>, dismissed: Set<String>): List<StatusBadge> = badges.filter { it.kind.id !in dismissed }
 

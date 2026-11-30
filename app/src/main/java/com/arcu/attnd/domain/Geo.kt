@@ -1,5 +1,6 @@
 package com.arcu.attnd.domain
 
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -26,7 +27,7 @@ enum class DistanceUnits {
  * Distances as short text (shared spec with iOS):
  * imperial: feet under 0.1 mi ("500 ft", nearest 10 ft), miles with one decimal under 10 ("0.6 mi"),
  * whole miles above ("12 mi"); metric: metres under 1 km ("350 m", nearest 10 m), km with one
- * decimal under 10 ("1.2 km"), whole km above.
+ * decimal under 10 ("1.2 km"), whole km above ("1,200 km", the locale's grouping).
  */
 object DistanceFormat {
 
@@ -59,12 +60,12 @@ object DistanceFormat {
             DistanceUnits.IMPERIAL -> {
                 val miles = safe / METERS_PER_MILE
                 val feet = roundToTen(safe / METERS_PER_FOOT)
-                if (miles < 0.1) feet.toString() to Unit.FEET
+                if (miles < 0.1) whole(feet, locale) to Unit.FEET
                 else large(miles, locale) to Unit.MILES
             }
             DistanceUnits.METRIC -> {
                 val rounded = roundToTen(safe)
-                if (rounded < 1000) rounded.toString() to Unit.METERS
+                if (rounded < 1000) whole(rounded, locale) to Unit.METERS
                 else large(safe / 1000.0, locale) to Unit.KILOMETERS
             }
         }
@@ -73,8 +74,11 @@ object DistanceFormat {
     /** One decimal under 10 (9.96 becomes "10"), whole numbers above. */
     private fun large(value: Double, locale: Locale): String {
         val tenths = (value * 10).roundToLong()
-        return if (tenths < 100) String.format(locale, "%.1f", tenths / 10.0) else value.roundToLong().toString()
+        return if (tenths < 100) String.format(locale, "%.1f", tenths / 10.0) else whole(value.roundToLong(), locale)
     }
+
+    /** Whole numbers with the locale's grouping ("1,200"), as iOS's `formatted(.number)`. */
+    private fun whole(value: Long, locale: Locale): String = NumberFormat.getIntegerInstance(locale).format(value)
 
     private fun roundToTen(value: Double): Long = ((value / 10).roundToLong() * 10).coerceAtLeast(10)
 }

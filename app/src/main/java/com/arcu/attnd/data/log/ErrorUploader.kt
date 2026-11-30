@@ -20,11 +20,15 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 /**
- * Production error uploads (API-032, docs/shared/logging.md §4): in release builds outside debug mode, every record at
- * warning or above goes to `POST diagnostics/logs/` with up to 50 records before it (`crumb: true`), `reason:
- * "error"`, the month's `anon_id` and the launch's `session_id`, no debug code. Uploads wait [debounceMs] so a
- * burst of errors is one upload, and at most 20 go per hour ([ErrorUploadBudget], stored). `429` / `503` wait
- * for `Retry-After`, a failure keeps the records for the next try (60 s), `400` / `413` drop them.
+ * Production error uploads (API-032, docs/shared/logging.md §4, as iOS `LogUploader.uploadErrors`): in release builds
+ * outside debug mode, every record at warning or above goes to `POST diagnostics/logs/` with up to 50 records before it
+ * (`crumb: true`), `reason: "error"`, the month's `anon_id` and the launch's `session_id`, no debug code. Uploads wait
+ * [debounceMs] so a burst of errors goes together, then leave as uploads of at most 51 entries
+ * ([ErrorBatcher.takeUpload]: each error with its crumbs, errors packed while they fit), one after the other. Each is
+ * one of the 20 per hour ([ErrorUploadBudget], a sliding hour, stored), spent when it is sent; what the hour can't take
+ * is dropped (`logging.dropped`, `reason: "rate"`). `429` / `503` set a not-before time from `Retry-After` and end the
+ * burst, a failed upload ends it too (dropped: the error stays on disk in "Recent logs", and the budget keeps a crash
+ * loop small); `400` / `413` drop that upload with a warning and the rest still go.
  * Fed by `AndroidLogSink.onRecords` on the log writer thread.
  */
 class ErrorUploader(
@@ -72,7 +76,7 @@ class ErrorUploader(
         job = scope.launch {
             var wait = waitMs
             while (true) {
-                delay(maxOf(wait, notBeforeMs - clock()))
+                delay(wait)
                 wait = uploadOnce() ?: break
             }
             // Records that arrived while this upload ran (their schedule() saw it still active).
@@ -84,63 +88,73 @@ class ErrorUploader(
         }
     }
 
-    /** One upload of everything due; returns how long to wait before trying again, or null when done. */
+    /** One upload; returns 0 when another one is due right away, or null when the burst is done. */
     internal suspend fun uploadOnce(): Long? = mutex.withLock {
         if (!enabled) return null
-        val now = clock()
-        if (now < notBeforeMs) return notBeforeMs - now
-        val (allowed, next) = budget.get().spend(now)
-        if (!allowed) {
-            notBeforeMs = next.nextAllowedMs(now)
-            return notBeforeMs - now
-        }
-        val entries = synchronized(batcher) { batcher.take() }
+        // One error (or a few) with its crumbs: at most 51 entries, what the server takes.
+        val entries = synchronized(batcher) { batcher.takeUpload() }
         if (entries.isEmpty()) return null
+        val now = clock()
+        val (allowed, next) = budget.get().spend(now)
+        if (now < notBeforeMs || !allowed) {
+            // The hour's 20 are spent, or the server asked to wait: this burst is not sent.
+            val left = entries.size + synchronized(batcher) { batcher.take().size }
+            AppLog.debug(LogEvent.LOGGING_DROPPED, "Error upload skipped (hourly limit)", "count" to left, "reason" to "rate")
+            return null
+        }
+        budget.set(next)
         val lines = entries.map { (record, crumb) -> LogJson.encode(record, crumb) }
-        val batch = LogUpload.batches(lines).firstOrNull().orEmpty()
-        // A single upload; anything beyond the size limit (rare) waits for the next one.
-        val rest = entries.drop(batch.size)
-        if (rest.isNotEmpty()) synchronized(batcher) { batcher.putBack(rest) }
+        // Over the size limit (rare): the oldest crumbs go, so the upload still ends with its error.
+        var skip = 0
+        while (skip < lines.size - 1 && LogUpload.batches(lines.drop(skip)).firstOrNull().orEmpty().size < lines.size - skip) skip++
+        val batch = LogUpload.batches(lines.drop(skip)).firstOrNull().orEmpty()
+        if (batch.isEmpty()) return if (synchronized(batcher) { batcher.hasPending }) 0L else null
         val body = LogUploader.gzip(
             LogUpload.body("error", null, LogContext.anonId, LogContext.sessionId, LogContext.process.env, source, batch),
         )
         val response = try {
             send(body)
         } catch (e: CancellationException) {
-            synchronized(batcher) { batcher.putBack(entries.take(batch.size)) }
             throw e
         } catch (e: Exception) {
-            // Offline or similar: keep the records, try again in a minute (this line is a crumb, never a trigger).
-            AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Error upload failed (${AppLog.errorKind(e)})", "error" to AppLog.errorKind(e), "entries" to batch.size)
-            synchronized(batcher) { batcher.putBack(entries.take(batch.size)) }
-            notBeforeMs = clock() + LogUpload.BACKOFF_MS
-            return LogUpload.BACKOFF_MS
+            // Offline or similar: the burst ends here (the error stays on disk); this line is never a trigger.
+            AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Error upload failed (${AppLog.errorKind(e)}), dropped", "error" to AppLog.errorKind(e), "entries" to batch.size)
+            endBurst()
+            return null
         }
-        // The server answered: that counts toward the hour.
-        budget.set(next)
         when {
-            response.isSuccessful || response.code == 400 || response.code == 413 -> {
-                AppLog.debug(LogEvent.LOGGING_UPLOAD, "Error upload: ${batch.size} lines, ${response.code}", "entries" to batch.size, "bytes" to body.size, "status" to response.code)
-                if (synchronized(batcher) { batcher.hasPending }) debounceMs else null
+            response.isSuccessful -> {
+                val crumbs = entries.drop(skip).count { it.second }
+                AppLog.debug(LogEvent.LOGGING_BREADCRUMBS, "Sent ${batch.size - crumbs} error(s) with $crumbs lines before them", "count" to crumbs)
+                if (synchronized(batcher) { batcher.hasPending }) 0L else null
+            }
+            response.code == 400 || response.code == 413 -> {
+                // The server can't use this upload: dropped, said in the logging category (never a trigger itself).
+                AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Error upload rejected (${response.code}), dropped", "error" to "rejected", "status" to response.code, "entries" to batch.size)
+                if (synchronized(batcher) { batcher.hasPending }) 0L else null
             }
             response.code == 429 || response.code == 503 -> {
                 val wait = LogUpload.retryAfterMs(response.header("Retry-After"), Instant.ofEpochMilli(clock()))
-                synchronized(batcher) { batcher.putBack(entries.take(batch.size)) }
                 notBeforeMs = clock() + wait
-                AppLog.debug(LogEvent.LOGGING_UPLOAD, "Error upload deferred ${wait / 1000} s", "entries" to batch.size, "bytes" to body.size, "status" to response.code, "retry_after_s" to wait / 1000)
-                wait
+                AppLog.debug(LogEvent.LOGGING_UPLOAD, "Error upload deferred ${wait / 1000} s, burst dropped", "entries" to batch.size, "bytes" to body.size, "status" to response.code, "retry_after_s" to wait / 1000)
+                endBurst()
+                null
             }
             else -> {
-                AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Error upload failed (${response.code})", "error" to "http", "status" to response.code, "entries" to batch.size)
-                synchronized(batcher) { batcher.putBack(entries.take(batch.size)) }
-                notBeforeMs = clock() + LogUpload.BACKOFF_MS
-                LogUpload.BACKOFF_MS
+                AppLog.warning(LogEvent.LOGGING_UPLOAD_FAILED, "Error upload failed (${response.code}), dropped", "error" to "http", "status" to response.code, "entries" to batch.size)
+                endBurst()
+                null
             }
         }
     }
 
+    /** The rest of the burst goes no further (a 429 or a failure). */
+    private fun endBurst() {
+        synchronized(batcher) { batcher.take() }
+    }
+
     companion object {
-        /** A burst of errors within this becomes one upload. */
-        const val DEBOUNCE_MS = 4_000L
+        /** A burst of errors within this becomes one burst of uploads (iOS `LogCore.errorUploadDelay`). */
+        const val DEBOUNCE_MS = 2_000L
     }
 }

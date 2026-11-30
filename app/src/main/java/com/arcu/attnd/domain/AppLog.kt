@@ -27,9 +27,25 @@ object AppLog {
     @Volatile
     var sink: LogSink? = null
 
-    /** Records below this level are dropped (dev builds and debug mode: debug; production: [DebugMode.RELEASE_LEVEL]). */
+    /**
+     * Records below this level are dropped before anything is built: [diskLevel], or production's breadcrumb level
+     * (`debug`) while error uploads collect breadcrumbs ([setLevels]).
+     */
     @Volatile
     var minLevel: LogLevel = DebugMode.RELEASE_LEVEL
+
+    /**
+     * Records at this level and above are kept on disk and in logcat (dev builds and debug mode: debug; production:
+     * [DebugMode.RELEASE_LEVEL], errors). Records between [minLevel] and this are breadcrumbs in memory only.
+     */
+    @Volatile
+    var diskLevel: LogLevel = DebugMode.RELEASE_LEVEL
+
+    /** Sets [diskLevel] and [minLevel] (with [breadcrumbs], production also captures `debug`+ in memory). */
+    fun setLevels(disk: LogLevel, breadcrumbs: Boolean) {
+        diskLevel = disk
+        minLevel = DebugMode.captureLevel(disk, breadcrumbs)
+    }
 
     /** Dev builds may log what people typed (search, Ask, plan text); production logs lengths only. */
     @Volatile
@@ -119,6 +135,23 @@ object AppLog {
             error.javaClass.simpleName == "ApiException" -> "http"
             else -> "other"
         }
+    }
+
+    /**
+     * The `error` of a failed API call: [errorKind], except that a host that can't be resolved while the device has
+     * no network ([net] `none`) is `offline` (HttpURLConnection fails that way offline; iOS reports `offline` there).
+     */
+    fun requestErrorKind(error: Throwable, net: String): String =
+        errorKind(error).let { if (it == "dns" && net == "none") "offline" else it }
+
+    /**
+     * The level of `net.request.failed` (as iOS `APIClient`): `cancelled` debug, `offline` notice (a venue without
+     * signal is expected and must not start error uploads), anything else warning.
+     */
+    fun requestFailedLevel(kind: String): LogLevel = when (kind) {
+        "cancelled" -> LogLevel.DEBUG
+        "offline" -> LogLevel.NOTICE
+        else -> LogLevel.WARNING
     }
 
     /** The event's `required` fields missing from [fields] (null values count as present: the key is there). */

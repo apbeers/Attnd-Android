@@ -17,7 +17,8 @@ import kotlinx.coroutines.launch
  * Receives FCM messages (API_V2.md, "Push notifications"):
  * - `type=notification`: an organizer notification. Shown with our channel; tapping opens the Notifications tab.
  *   With `priority=urgent` (API-011; data-only, `title`/`body` in `data`): the urgent channel, whatever
- *   the in-app opt-in, and the Live Update's urgent mode.
+ *   the in-app opt-in, and the Live Update's urgent mode; while the app is open, posted silently and shown as the
+ *   red in-app banner.
  * - `type=content_updated`: a silent data message (API-007: sent to every device in the event with
  *   a token, opted in to notifications or not; debounced and collapsible). The bundle is refetched
  *   silently after a random 0–10 s delay, unless it is already at the pushed `content_version`.
@@ -85,8 +86,11 @@ class AttndMessagingService : FirebaseMessagingService() {
                 if (data[PushNotifications.KEY_PRIORITY]?.trim()?.lowercase() == PushNotifications.PRIORITY_URGENT) {
                     // API-011: data-only, high priority, sent to every device in the event. Shown on the
                     // urgent channel whenever POST_NOTIFICATIONS is granted, even with the in-app opt-in
-                    // off; the Live Update switches to urgent mode.
-                    LiveNotifications.showUrgent(this, serverId, title ?: "Urgent update", body.orEmpty())
+                    // off; the Live Update switches to urgent mode. While the app is open it shows as the red in-app
+                    // banner (10 s) and the notification is posted silently (no heads-up or sound; iOS the same).
+                    val inApp = foreground && isForCurrentEvent
+                    LiveNotifications.showUrgent(this, serverId, title ?: "Urgent update", body.orEmpty(), silent = inApp)
+                    if (inApp) graph.inAppBanners.tryEmit(InAppBanner(serverId, title ?: "Urgent update", body.orEmpty(), urgent = true))
                     AppLog.notice(LogEvent.PUSH_HANDLED, "Urgent notification shown", mapOf("type" to type, "action" to "urgent", "ms" to SystemClock.elapsedRealtime() - received))
                     if (isForCurrentEvent && eventId != null && serverId != null) {
                         graph.appScope.launch { graph.liveUpdates.onUrgent(eventId, serverId, title.orEmpty(), body.orEmpty()) }

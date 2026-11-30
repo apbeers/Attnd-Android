@@ -59,6 +59,8 @@ class PerfRecorder(
             call.isBundle && call.status == 304 -> record(PerfMetric.BUNDLE_304, PerfMetric.fetchBucket(call.ms))
             call.isBundle && call.status in 200..299 -> record(PerfMetric.BUNDLE_FETCH, PerfMetric.fetchBucket(call.ms))
         }
+        // The first 401 is the token expiring: it is re-attested and retried, not counted (as iOS).
+        if (call.status == 401 && call.attempt == 1) return
         PerfMetric.apiErrorDetail(call.status, call.timedOut, offline && call.status == null)
             ?.let { record(PerfMetric.API_ERROR, it) }
     }

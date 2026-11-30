@@ -1,7 +1,9 @@
 package com.arcu.attnd.domain
 
 import kotlinx.coroutines.ThreadContextElement
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
@@ -12,7 +14,7 @@ import kotlin.random.Random
  * ([screen], from the selected tab / opened detail / sheet), foreground / background ([state]) and the network
  * ([net], both from `AndroidLogSink`), the debug code ([diag]), the running API call ([reqId], a coroutine
  * context element: [request]), [sessionId] (16 random hex per launch) and [anonId] (16 random hex per calendar
- * month, [AnonId]). Never a device id, support code or push token. Pure Kotlin, so the domain and data/api can
+ * month in UTC, [AnonId]). Never a device id, support code or push token. Pure Kotlin, so the domain and data/api can
  * read it; [snapshot] is what every record carries.
  */
 object LogContext {
@@ -111,13 +113,16 @@ object LogContext {
 }
 
 /**
- * The monthly anonymous id (docs/shared/logging.md §2): made on the first launch of each calendar month (device time
- * zone) and kept until the month ends; random, never derived from the device id, only ever sent in log uploads.
+ * The monthly anonymous id (docs/shared/logging.md §2, iOS `AnonymousID`): made on the first launch of each calendar
+ * month (UTC) and kept until the month ends; random, never derived from the device id, only ever sent in log uploads.
  */
 object AnonId {
     private val SHAPE = Regex("^[0-9a-f]{16}$")
 
     data class Stored(val id: String, val month: String)
+
+    /** The calendar month (UTC) of [now]: `2026-11`. */
+    fun month(now: Instant = Instant.now()): YearMonth = YearMonth.from(now.atOffset(ZoneOffset.UTC))
 
     /** The id for [month]: the stored one while it is from this month, else a new one (to store). */
     fun resolve(stored: Stored?, month: YearMonth, random: Random = Random.Default): Stored =

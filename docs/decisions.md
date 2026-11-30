@@ -23,3 +23,4 @@ iOS-led ones in `../Attnd-iOS/docs/decisions.md`.
 - 2026-11-27 · [Stack](stack.md) · The build moves to the latest toolchain (Gradle 9.9.3, AGP 9.5.3, Kotlin 2.4.21, JDK 21) and compileSdk 37.2.
 - 2026-11-27 · [Foldables](features/foldables.md) · Every two-pane screen uses one container, `PanePair`, built on Material3 adaptive's `SupportingPaneScaffold`.
 - 2026-11-28 · [Building, testing, CI](ci-and-store.md) · Managed publishing is off, so changes Google approves go live on their own, because with it on they wait for a Publish button the API can't press.
+- 2026-11-29 · [Screens](features/screens.md) · The status pills take their height except over the map, urgent dismissals share one set with the Live Update, and urgent pushes while the app is open show the red in-app banner with a silent notification, to match iOS.

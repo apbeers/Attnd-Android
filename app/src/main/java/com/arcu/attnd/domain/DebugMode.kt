@@ -4,8 +4,9 @@ import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Debug mode and log levels (docs/shared/logging.md §4). Production (release): [RELEASE_LEVEL] (`info`) and above on
- * the device, each warning or error uploaded with its breadcrumbs (`reason: "error"`), until the user turns on
+ * Debug mode and log levels (docs/shared/logging.md §3–4). Production (release): [RELEASE_LEVEL] (`error`, `fault`) on
+ * disk, the last 50 records at [BREADCRUMB_LEVEL] (`debug`) and above in memory as breadcrumbs, each warning or error
+ * uploaded with them (`reason: "error"`), until the user turns on
  * debug logging for [DURATION_MS] (About & support): level `debug` and everything uploaded from the moment it is
  * turned on (no pre-roll of what came before), then back to normal; the
  * expiry is stored, so it survives restarts. Dev builds have one persistent debug code per install and are always in debug mode.
@@ -24,10 +25,20 @@ object DebugMode {
 
     fun isValidCode(code: String?): Boolean = code != null && CODE.matches(code)
 
-    /** Production builds keep this level and above: enough breadcrumbs before an error, no debug chatter. */
-    val RELEASE_LEVEL = LogLevel.INFO
+    /** Production builds keep this level and above on disk (the ring buffer, logcat, "Recent logs"): errors only. */
+    val RELEASE_LEVEL = LogLevel.ERROR
 
-    /** The level records are kept at: dev builds and debug sessions `debug`, otherwise [RELEASE_LEVEL]. */
+    /** Production also captures this level and above in memory, as the breadcrumbs of an error upload (never trace). */
+    val BREADCRUMB_LEVEL = LogLevel.DEBUG
+
+    /**
+     * The level records are captured at ([AppLog.minLevel]): the disk level, or [BREADCRUMB_LEVEL] when production
+     * error uploads collect breadcrumbs ([breadcrumbs]).
+     */
+    fun captureLevel(diskLevel: LogLevel, breadcrumbs: Boolean): LogLevel =
+        if (breadcrumbs && BREADCRUMB_LEVEL < diskLevel) BREADCRUMB_LEVEL else diskLevel
+
+    /** The level records are kept on disk at: dev builds and debug sessions `debug`, otherwise [RELEASE_LEVEL]. */
     fun level(dev: Boolean, session: DebugSession?, nowMs: Long): LogLevel =
         if (dev || session?.isActive(nowMs) == true) LogLevel.DEBUG else RELEASE_LEVEL
 

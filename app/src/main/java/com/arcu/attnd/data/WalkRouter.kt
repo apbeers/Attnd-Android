@@ -60,13 +60,13 @@ class WalkRouter(
             )
             return Walking.estimate(origin, destination)
         }
-        val accepted = fetched?.takeIf { Walking.accept(it.distanceMeters, straight) }
+        val accepted = fetched?.takeIf { Walking.accept(it, straight) }
         AppLog.debug(
             LogEvent.NET_ROUTE_FETCHED, if (accepted != null) "Walking route" else "No usable walking route: estimate",
             mapOf("ms" to (System.nanoTime() - started) / 1_000_000, "ok" to (fetched != null), "fallback" to (accepted == null), "m" to (accepted?.distanceMeters ?: straight).toInt()),
         )
         // A definite answer (a route, or none / an implausible one): cached.
-        val route = fetched?.takeIf { Walking.accept(it.distanceMeters, straight) } ?: Walking.estimate(origin, destination)
+        val route = accepted ?: Walking.estimate(origin, destination)
         synchronized(cache) { cache[locationId] = Cached(origin, destination, route) }
         return route
     }

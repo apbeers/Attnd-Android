@@ -28,19 +28,23 @@ data class ScreenEnv(
 
 val LocalScreenEnv = staticCompositionLocalOf { ScreenEnv() }
 
-/** The sections [screen] draws for a subject, in order (rules in [ScreenLayout.resolve]). */
+/**
+ * The sections [screen] draws for a subject, in order (rules in [ScreenLayout.resolve]). [withinWalk] is the
+ * `within_walk` state for the subject ([ScreenFacts.withinWalk]; only the place detail has one).
+ */
 @Composable
 fun rememberSections(
     screen: LayoutScreen,
     bundle: EventBundle,
     now: Instant,
     subject: ScreenLayout.Subject = ScreenLayout.Subject.EMPTY,
+    withinWalk: Boolean = false,
     facts: (EventBundle, ScreenFacts.State) -> Set<String>,
 ): List<LayoutSection> {
     val env = LocalScreenEnv.current
-    return remember(screen, bundle, now, subject, env) {
+    return remember(screen, bundle, now, subject, env, withinWalk) {
         val layouts = bundle.layout.takeIf { env.layoutsEnabled }
-        ScreenLayout.resolve(screen, layouts, facts(bundle, env.state(now)), subject)
+        ScreenLayout.resolve(screen, layouts, facts(bundle, env.state(now).copy(withinWalk = withinWalk)), subject)
     }
 }
 

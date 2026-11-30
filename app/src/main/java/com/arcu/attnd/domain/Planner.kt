@@ -247,7 +247,7 @@ data class PlanConstraints(
  *    verbatim and are not candidates; new candidates must fit every frozen item (rule 6 both ways).
  *    Then rules 3–19 with `from`. A day whose window is empty keeps only its frozen entries. The plan
  *    keeps its request, preferences, creation time and check-offs, and takes the new constraints and
- *    fingerprints. Group plans add + `groupLikes[id]` to x and list "Liked by <n> of you".
+ *    fingerprints. Group plans add + `groupLikes[id]` to x and list "Picked by <n> of you".
  */
 class Planner(
     private val bundle: EventBundle,

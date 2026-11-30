@@ -255,8 +255,7 @@ data class BlockContext(val bundle: EventBundle, val plan: Plan?, val now: Insta
  * - `now_next`: an unknown location is dropped. `compare`: both sides valid ("s12" existing,
  *   "plan:chill" / "plan:everything" with a plan) and different. `plan_diff`, `plan` (day = a plan
  *   day or none) and `share` `plan` need a plan; `share` `item:s12` an existing item. `setting` and
- *   `summary` must be known kinds (`summary` walking needs a plan). `calendar`: existing ids, `plan`
- *   with a plan.
+ *   `summary` must be known kinds (`summary` walking needs a plan).
  * - `chips`: label trimmed, 1–60 characters, action valid ([ActionRegistry.check]), distinct labels,
  *   at most 5. `confirm`: a valid mutating action; an empty prompt gets [ActionRegistry.confirmPrompt].
  * - a screen component (`menu`, `faq`, `my_schedule`…): kept only while [ComponentCatalogue.valid] (its subject

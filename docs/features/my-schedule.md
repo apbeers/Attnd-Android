@@ -88,8 +88,10 @@ Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage ke
   findAnother`: a `swap <name>` turn in Ask Attnd when the plan button is there and the item isn't cancelled, else the
   search sheet), ended rows at alpha 0.5, then "Saved Places"; `showsMySchedule` from the `schedule_tab` layout.
 - **Share** (`MyScheduleHeader` in `ui/screens/ScheduleShare.kt`): a QR icon ("Share my schedule") when
-  `scheduleShareLink()` has a link (`PlanShare.scheduleLink`); the sheet shows the QR, Share and Copy link
-  (`AssistantController.shareFromBlock("schedule", via)`: `share.created` target `plan`, via `share_sheet` / `copy`).
+  `scheduleShareLink()` has a link (`PlanShare.scheduleLink`); the sheet ("Share My Schedule") shows the QR, the title
+  "My schedule at <event>" with "N items, read-only…", Share and Copy link (`AssistantController.shareFromBlock(
+  "schedule", via)`: `share.created` target `plan`, via `share_sheet` / `copy`). The titles are in `MyScheduleText`
+  (`shareTitle`, `planShareTitle` "My schedule for Saturday" for the chat's day-plan share, `shareSubtitle`).
 - **Places / Map**: the "My Schedule" chip (`MySchedule.placeIds`). On the Map it is always offered (not in screenshot
   mode); on with nothing to pin, a card over the map says why.
 - **Home** (`MyScheduleUpNext` in `ui/components/ComponentView.kt`, a `LazyRow` of cards): the saved places row opens
@@ -108,13 +110,7 @@ Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage ke
 
 ## Differences from the shared rules
 
-- **Meal breaks in a proposal**: a meal break at a place that already has a time is not proposed (the place keeps its
-  time); iOS moves it to the break. A gap: `MySchedule.proposal` checks `at != null` instead of `at != meal.start`.
-- **The day view's meals**: `dayPlan` puts My schedule's covered meal slots into `constraints.mealsDone` and an edit
-  keeps the timed food places (`keepingScheduleMeals`), so an edit of the day never plans another lunch over the
-  person's own; iOS has no such guard.
-- **Remove has an Undo snackbar** ("X removed from My Schedule"), because a Material menu item gives no other feedback;
-  iOS shows no toast on remove (it is still undoable).
-- **Screenshot mode**: there is no stored schedule, so the heart only toggles (no menu, no snackbar); iOS draws no
-  My schedule UI there.
-- **The share title** is "My schedule for <event>" (iOS "My schedule at <event>").
+- **Screenshot mode** (debug-only store captures): `AppUiState.mySchedule` is null there so no My schedule section,
+  Up Next or chip appears (as on iOS), and therefore the heart only toggles (no menu, no snackbar); iOS keeps the menu
+  and toast in memory. Nobody taps hearts during a capture, and giving the heart its own schedule there would mean a
+  second schedule field in the UI state just for that mode.

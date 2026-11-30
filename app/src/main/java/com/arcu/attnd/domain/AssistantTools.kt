@@ -334,7 +334,36 @@ object AssistantTools {
         onStage: (String) -> Unit = {},
     ): LoopOutcome {
         val retrieved = AssistantModel.retrieve(input, ctx)
-        val base = AssistantModel.toolPrompt(input, ctx, conversation, retrieved, freshSession = true, limit = BASE_LIMIT, tools = promptSection())
+        return try {
+            attempt(input, ctx, conversation, retrieved, BASE_LIMIT, generate, onStage)
+        } catch (e: ContextOverflow) {
+            // The window overflowed (the estimate was low): the turn once more from the start, cut harder (as iOS).
+            AppLog.notice(LogEvent.ASSISTANT_ERROR, "Context window exceeded; shorter prompt", mapOf("kind" to "context_window", "error" to "context_window"))
+            try {
+                attempt(input, ctx, conversation, retrieved, BASE_LIMIT / 2, generate, onStage)
+            } catch (again: ContextOverflow) {
+                // Logged by the controller: the router answers (assistant.error kind tool_loop).
+                LoopOutcome(null, "model: ContextOverflow", 0, 2, null, 0, emptyList())
+            }
+        }
+    }
+
+    /**
+     * Thrown by the platform's [run] `generate` when the prompt doesn't fit the model's window (ML Kit
+     * `REQUEST_TOO_LARGE`): [run] starts the turn once more with half the base budget.
+     */
+    class ContextOverflow(cause: Throwable? = null) : Exception("context window exceeded", cause)
+
+    private suspend fun attempt(
+        input: String,
+        ctx: AssistantContext,
+        conversation: AssistantConversation,
+        retrieved: List<SearchResult>,
+        limit: Int,
+        generate: suspend (String) -> String,
+        onStage: (String) -> Unit,
+    ): LoopOutcome {
+        val base = AssistantModel.toolPrompt(input, ctx, conversation, retrieved, freshSession = true, limit = limit, tools = promptSection())
         val turn = ToolTurn(ctx)
         val rounds = mutableListOf<Pair<String, String>>()
         var stage: String? = null
@@ -345,6 +374,8 @@ object AssistantTools {
             val raw = try {
                 generate(prompt)
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: ContextOverflow) {
                 throw e
             } catch (e: Exception) {
                 // Logged by the controller: the router answers (assistant.error kind tool_loop).

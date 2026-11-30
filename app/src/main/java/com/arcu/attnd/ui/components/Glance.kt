@@ -344,6 +344,39 @@ fun PeekSheet(bundle: EventBundle, target: PeekTarget, now: Instant, onOpen: () 
     }
 }
 
+// ── Urgent banner ───────────────────────────────────────────────────────────
+
+/**
+ * API-011: an organizer's urgent announcement above every tab except Updates for 12 h or until dismissed (iOS
+ * `UrgentUpdateBanner`): the error colours, a warning icon, "URGENT", the title (2 lines) and the body (4 lines).
+ */
+@Composable
+fun UrgentUpdateBanner(notification: EventNotification, onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onOpen,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
+            Column(
+                Modifier.weight(1f).padding(horizontal = 12.dp).clearAndSetSemantics {
+                    contentDescription = "Urgent: ${notification.title}. ${notification.body.trim()}"
+                },
+            ) {
+                Text("URGENT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                Text(notification.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                notification.body.trim().takeIf { it.isNotEmpty() }?.let { body ->
+                    Text(body, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Dismiss urgent update") }
+        }
+    }
+}
+
 // ── Updates banner ──────────────────────────────────────────────────────────
 
 /** The newest unread organizer update at the top of the other tabs (24 h, dismissible). */

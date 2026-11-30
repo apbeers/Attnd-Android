@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,6 +36,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,10 +65,25 @@ data class SearchEntry(val kind: SearchKind, val id: Int) {
 /**
  * The floating button on every tab (iOS `floatingActionButton()`): a search icon that opens the search
  * sheet ([SearchSheet]) with the field focused, or with [plan] (Gemini Nano available, downloadable or
- * downloading) the My plan button.
+ * downloading) the Ask Attnd button, extended with [peek] ("Next: Juniper Lane · 11:00 AM · Main Stage",
+ * iOS `FloatingPlanButton`) when there is a plan.
  */
 @Composable
-fun SearchFab(onClick: () -> Unit, modifier: Modifier = Modifier, plan: Boolean = false) {
+fun SearchFab(onClick: () -> Unit, modifier: Modifier = Modifier, plan: Boolean = false, peek: String? = null) {
+    if (plan && peek != null) {
+        ExtendedFloatingActionButton(
+            onClick = onClick,
+            modifier = modifier.semantics { contentDescription = "Ask Attnd. $peek" },
+            icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+            text = {
+                Text(
+                    peek, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(max = 220.dp),
+                )
+            },
+        )
+        return
+    }
     FloatingActionButton(onClick = onClick, modifier = modifier) {
         if (plan) Icon(Icons.Filled.AutoAwesome, contentDescription = "Ask Attnd")
         else Icon(Icons.Filled.Search, contentDescription = "Search")
@@ -104,7 +123,7 @@ fun EventTopBar(bundle: EventBundle, isRefreshing: Boolean, onOptions: (() -> Un
     }
 }
 
-/** An item opened from the assistant's results or cards, on its own back stack. */
+/** An item opened from search results or the assistant's results or cards, on its own back stack. */
 @Composable
 fun SearchDetail(
     bundle: EventBundle,
@@ -114,6 +133,8 @@ fun SearchDetail(
     onLocationShown: (Int) -> Unit,
     onScheduleItemShown: (Int) -> Unit,
     showHeader: Boolean = true,
+    /** An update opens the updates list scrolled to it and highlighted (the search sheet), not the single update. */
+    updatesList: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
         if (showHeader) {
@@ -146,6 +167,14 @@ fun SearchDetail(
                 val notification = bundle.notifications.firstOrNull { it.id == entry.id }
                 if (notification == null) {
                     EmptyState("This update is no longer available.")
+                } else if (updatesList) {
+                    NotificationsScreen(
+                        bundle = bundle,
+                        isRefreshing = false,
+                        lastSyncedAt = null,
+                        onRefresh = {},
+                        highlightId = notification.id,
+                    )
                 } else {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),

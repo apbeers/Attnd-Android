@@ -184,11 +184,12 @@ class EventSearchTest {
         assertEquals(listOf(3), ids(search("7pm")))
         assertEquals(listOf(3), ids(search("7 pm")))
         assertEquals(listOf(3), ids(search("19:00")))
-        // 1:30 means 1:30 AM or PM: the mariachi is in progress at 1:30 PM, the drum circle starts
-        // within 30 minutes after it.
-        assertEquals(setOf(1, 8), ids(search("1:30")).toSet())
-        // Noon: the mariachi starts within 30 minutes after it.
-        assertEquals(listOf(1), ids(search("noon")))
+        // 1:30 means 1:30 AM or PM: the mariachi is in progress at 1:30 PM; the drum circle starts
+        // exactly 30 minutes after it, outside the window [1:30, 2:00).
+        assertEquals(listOf(1), ids(search("1:30")))
+        // Noon: the mariachi starts at 12:30, the window's end.
+        assertTrue(search("noon").isEmpty())
+        assertEquals(listOf(1), ids(search("12:15pm")))
     }
 
     @Test
@@ -258,8 +259,8 @@ class EventSearchTest {
         assertEquals(16.0, search("drum").first().score, 0.0)
         // "check": 3 × 4 − 1000 (ended).
         assertEquals(-988.0, search("check").single().score, 0.0)
-        // The event code is a secondary field: 2 × 4.
-        assertEquals(8.0, search("fwfm2026").single().score, 0.0)
+        // The event code weighs like the name: 3 × 4.
+        assertEquals(12.0, search("fwfm2026").single().score, 0.0)
     }
 
     @Test
@@ -383,5 +384,118 @@ class EventSearchTest {
         assertEquals(listOf(SearchKind.LOCATION to 11), results.map { it.kind to it.id })
         // Tag weight 2 × exact 4 per token: same as a snippet match.
         assertEquals(16.0, results.single().score, 1e-9)
+    }
+
+    // ── Shared cases: the same fixture and assertions as iOS `EventSearchTests` (testShared…) ──────
+
+    /** "Night Fest", Sat Nov 14 10:00 – Sun Nov 15 22:00 in America/Chicago; now Sat 1:00 PM. */
+    private val shared = EventBundle(
+        schemaVersion = 2,
+        contentVersion = 1,
+        updatedAt = null,
+        event = Event(
+            id = 50, name = "Night Fest", eventCode = "NF26", description = "", address = "",
+            coordinate = null, startTime = sat("10:00"), endTime = sun("22:00"),
+            timezone = "America/Chicago", status = EventStatus.PUBLISHED, paid = true, isDemo = false,
+            flyerUrl = null, accentColor = null, logoUrl = null, contentVersion = 1, joinUrl = null,
+        ),
+        display = DisplayConfig.resolve(
+            null, null, null, null, null, null, null, null, null, null, null, null, hasFlyer = false,
+        ),
+        categories = listOf("Food", "Stages"),
+        locations = listOf(location(201, "Sun Stage", category = "Stages")),
+        schedule = listOf(
+            item(101, "Sun Stage Warmup", sat("12:00"), sat("14:00"), 201, "Sun Stage"), // now
+            item(102, "Early Set", sat("14:00"), sat("15:00")), // next
+            item(103, "Night Owl Set", sat("23:30"), sun("00:45")), // across midnight
+            item(104, "Brunch", sun("12:30"), sun("13:30")),
+            item(105, "Éclair Talk", sun("18:00"), sun("19:00")),
+            item(106, "Eclipse Talk", sun("18:00"), sun("19:00")),
+            item(10, "Zed", sun("20:00"), sun("21:00")),
+            item(9, "Zed", sun("20:00"), sun("21:00")),
+            // After the event's end date: its day is searched for clock times too.
+            item(111, "Afterparty", EventTime.parse("2026-11-16T01:00:00-06:00"), EventTime.parse("2026-11-16T02:00:00-06:00")),
+        ),
+        notifications = emptyList(),
+    )
+
+    private fun sharedIds(query: String, at: Instant = now) = EventSearch.search(shared, query, at).map { it.kind to it.id }
+    private fun sharedItems(query: String) = sharedIds(query).filter { it.first == SearchKind.SCHEDULE }.map { it.second }.toSet()
+
+    @Test
+    fun sharedWeekdayAbbreviationThatIsAWord() {
+        // "sun" is a word in the content (Sun Stage), so it is text here, not Sunday.
+        assertEquals(listOf(SearchKind.SCHEDULE to 101, SearchKind.LOCATION to 201), sharedIds("sun stage"))
+        assertEquals(setOf(104, 105, 106, 9, 10), sharedItems("sunday"))
+    }
+
+    @Test
+    fun sharedDayWordsMatchTheStartDay() {
+        // The set across midnight starts on Saturday: it is Saturday's and tonight's, not Sunday's.
+        assertEquals(setOf(101, 102, 103), sharedItems("saturday"))
+        assertEquals(setOf(103), sharedItems("tonight"))
+        assertEquals(emptySet<Int>(), sharedItems("sunday 12:30am"))
+        assertEquals(setOf(103), sharedItems("saturday 11:30pm"))
+    }
+
+    @Test
+    fun sharedTimeWordsOfOneKindAreAlternatives() {
+        assertEquals(setOf(101, 102), sharedItems("now next"))
+        assertEquals(setOf(101, 102, 103, 104, 105, 106, 9, 10), sharedItems("saturday sunday"))
+        assertEquals(setOf(101, 104, 105, 106), sharedItems("12:30pm 6pm"))
+    }
+
+    @Test
+    fun sharedClockTimes() {
+        assertEquals(setOf(103), sharedItems("midnight"))
+        // 12:30 without am/pm is 00:30 and 12:30.
+        assertEquals(setOf(101, 103, 104), sharedItems("12:30"))
+        assertEquals(setOf(101, 104), sharedItems("12:30pm"))
+        assertEquals(setOf(102), sharedItems("2p"))
+        assertEquals(setOf(102), sharedItems("2 p.m."))
+        assertEquals(setOf(102), sharedItems("2 pm"))
+        // The window is [time, time + 30 min): Early Set starts at 2:00, outside 1:30's.
+        assertEquals(setOf(101), sharedItems("1:30pm"))
+        // The days a schedule item starts on count as event days.
+        assertEquals(setOf(111), sharedItems("1am"))
+    }
+
+    @Test
+    fun sharedTieBreakKindThenNormalisedTitleThenId() {
+        assertEquals(listOf(SearchKind.SCHEDULE to 105, SearchKind.SCHEDULE to 106), sharedIds("talk"))
+        assertEquals(listOf(SearchKind.SCHEDULE to 9, SearchKind.SCHEDULE to 10), sharedIds("zed"))
+    }
+
+    @Test
+    fun sharedEventCodeWeighsLikeTheName() {
+        val event = EventSearch.search(shared, "nf26", now).single()
+        assertEquals(SearchKind.EVENT to 50, event.kind to event.id)
+        assertEquals(12.0, event.score, 0.0)
+    }
+
+    @Test
+    fun sharedSuggestions() {
+        // Happening now / Up next only while something is; categories the locations use.
+        assertEquals(listOf("now", "next", "Stages"), EventSearch.suggestions(shared, now).map { it.query })
+        assertEquals(listOf("Stages"), EventSearch.suggestions(shared, Instant.parse("2026-11-17T12:00:00Z")).map { it.query })
+    }
+
+    @Test
+    fun performerNamesAndGenresAreSearched() {
+        val withContext = bundle.copy(
+            schedule = bundle.schedule.map {
+                if (it.id == 3) it.copy(
+                    context = com.arcu.attnd.domain.ScheduleItemContext(
+                        about = "An evening of bluegrass.",
+                        performers = listOf(com.arcu.attnd.domain.Performer(name = "Hazel Creek", bio = "A fiddle band from Austin.", genres = listOf("bluegrass", "Americana"))),
+                    ),
+                ) else it
+            },
+        )
+        val find = { q: String -> EventSearch.search(withContext, q, now).firstOrNull()?.let { it.kind to it.id } }
+        assertEquals(SearchKind.SCHEDULE to 3, find("hazel creek"))
+        assertEquals(SearchKind.SCHEDULE to 3, find("americana"))
+        assertEquals(SearchKind.SCHEDULE to 3, find("fiddle"))
+        assertTrue(search("hazel").none { it.kind == SearchKind.SCHEDULE && it.id == 3 })
     }
 }

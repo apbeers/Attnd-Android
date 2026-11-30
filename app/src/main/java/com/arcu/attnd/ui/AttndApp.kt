@@ -75,6 +75,7 @@ import com.arcu.attnd.domain.OpenRequest
 import com.arcu.attnd.domain.OpenTarget
 import com.arcu.attnd.domain.PlanVersionKind
 import com.arcu.attnd.domain.RefKind
+import com.arcu.attnd.domain.StatusBadges
 import com.arcu.attnd.domain.Tab
 import com.arcu.attnd.domain.TabLayout
 import com.arcu.attnd.domain.UpdateLevel
@@ -91,6 +92,7 @@ import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.StatusPills
 import com.arcu.attnd.ui.components.SwipeUpToDismiss
 import com.arcu.attnd.ui.components.UpdateBanner
+import com.arcu.attnd.ui.components.UrgentUpdateBanner
 import com.arcu.attnd.ui.components.rememberUserLocation
 import com.arcu.attnd.ui.screens.EventTopBar
 import com.arcu.attnd.ui.screens.FlyerScreen
@@ -398,7 +400,7 @@ private fun EventShell(state: AppUiState, bundle: EventBundle, viewModel: EventV
                 // The map trails its pane on the Map tab, so it is the primary pane there.
                 PaneSnackbarHost(snackbar, touches)
             },
-            floatingActionButton = { if (fabInScaffold) SearchFab(onClick = onFab, plan = planButton) },
+            floatingActionButton = { if (fabInScaffold) SearchFab(onClick = onFab, plan = planButton, peek = assistantState.peek) },
             contentWindowInsets = contentInsets,
         ) { padding ->
             Column(
@@ -424,7 +426,18 @@ private fun EventShell(state: AppUiState, bundle: EventBundle, viewModel: EventV
                 // itself where its layout places an `update_banner` section (API-027).
                 val homeLayout = rememberLayoutSections(LayoutScreen.HOME, bundle)
                 val homePlacesBanner = selected == EventTab.HOME && homeLayout.any { it.type == "update_banner" }
-                state.updateBanner?.takeIf { state.selectedTab != Tab.NOTIFICATIONS && !homePlacesBanner }?.let { update ->
+                // An urgent announcement (API-011, ≤ 12 h, not dismissed) takes the banner's place (iOS `UrgentUpdateBanner`).
+                val bannerShown = state.selectedTab != Tab.NOTIFICATIONS && !homePlacesBanner
+                state.urgentBanner?.takeIf { bannerShown }?.let { urgent ->
+                    SwipeUpToDismiss(onDismiss = { viewModel.dismissUrgentBanner(urgent.id) }) {
+                        UrgentUpdateBanner(
+                            notification = urgent,
+                            onOpen = { viewModel.open(OpenRequest(bundle.event.id, OpenTarget.Notification(urgent.id))) },
+                            onDismiss = { viewModel.dismissUrgentBanner(urgent.id) },
+                        )
+                    }
+                }
+                state.updateBanner?.takeIf { bannerShown && state.urgentBanner == null }?.let { update ->
                     SwipeUpToDismiss(onDismiss = { viewModel.dismissLatestUpdate(update.id) }) {
                         UpdateBanner(
                             notification = update,
@@ -434,12 +447,29 @@ private fun EventShell(state: AppUiState, bundle: EventBundle, viewModel: EventV
                         )
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+                // The status pills (each swipes away for the session): above the content on Home and the list
+                // tabs, so they never cover a first row; floating over the map (iOS `reservesSpace`).
+                val pillsReserve = StatusBadges.reservesSpace(selected) && state.statusBadges.isNotEmpty()
+                if (pillsReserve) {
+                    StatusPills(
+                        state.statusBadges,
+                        onDismiss = viewModel::dismissStatusBadge,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        // The pills already cleared the status bar (Home has no top app bar).
+                        .then(if (pillsReserve) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier),
+                ) {
                     tabStates.SaveableStateProvider(selected.key) {
                         TabContent(selected, state, bundle, viewModel, blockActions, onMapSearch = if (fabInMapToolbar) onFab else null)
                     }
-                    // Float over the content (no layout space); each swipes away for the session.
-                    StatusPills(state.statusBadges, onDismiss = viewModel::dismissStatusBadge, modifier = Modifier.align(Alignment.TopCenter))
+                    if (!StatusBadges.reservesSpace(selected)) {
+                        StatusPills(state.statusBadges, onDismiss = viewModel::dismissStatusBadge, modifier = Modifier.align(Alignment.TopCenter))
+                    }
                 }
             }
         }

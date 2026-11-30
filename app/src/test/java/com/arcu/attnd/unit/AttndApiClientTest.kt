@@ -206,7 +206,8 @@ class AttndApiClientTest {
 
         val ids = http.requests.map { it.headers["X-Request-Id"] }
         assertEquals(3, ids.toSet().size)
-        ids.forEach { assertTrue("$it", it != null && Regex("^[0-9a-f]{16}$").matches(it)) }
+        // 32 lower-case hex, as iOS (a UUID's hex).
+        ids.forEach { assertTrue("$it", it != null && Regex("^[0-9a-f]{32}$").matches(it)) }
         assertNull(http.requests[0].headers["X-Diag-Session"])
         assertEquals(listOf("D-7K3QX", "D-7K3QX"), http.requests.drop(1).map { it.headers["X-Diag-Session"] })
     }
@@ -230,7 +231,9 @@ class AttndApiClientTest {
             fail("expected a timeout")
         } catch (_: java.net.SocketTimeoutException) {
         }
-        assertEquals(listOf("/api/v2/events/{id}/bundle/", "/api/v2/events/{id}/bundle/"), calls.map { it.path })
+        // Relative to the API root, as iOS logs it.
+        assertEquals(listOf("events/{id}/bundle/", "events/{id}/bundle/"), calls.map { it.path })
+        assertEquals(listOf(1, 1), calls.map { it.attempt })
         assertEquals(304, calls[0].status)
         assertTrue(calls[0].isBundle)
         assertNull(calls[1].status)

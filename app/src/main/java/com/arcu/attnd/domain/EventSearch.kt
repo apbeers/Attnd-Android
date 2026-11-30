@@ -37,9 +37,9 @@ enum class SearchMode { ALL_TOKENS, ANY_TOKEN }
  * - Time words ([SearchQuery]) filter schedule items in the event's time zone; when the query is only
  *   time words, only schedule items are returned.
  * - Score: field weight × match quality per token (weights: name 3; tags (items and locations), location name, category,
- *   snippet, address, event code 2; descriptions and notification bodies 1; quality: exact word 4,
+ *   snippet, address 2; event code 3; descriptions and notification bodies 1; quality: exact word 4,
  *   prefix 3, substring 2, typo 1), + 8 for items happening now, + 4 for next, − 1000 for ended
- *   (always last). Ties: kind order, then title, then id. Same choices as iOS.
+ *   (always last). Ties: kind order, then the normalised title, then id. Same choices as iOS.
  * - Schedule items without a location are searchable under "General".
  */
 object EventSearch {
@@ -57,14 +57,23 @@ object EventSearch {
         val normalized: NormalizedText = SearchText.mapped(text)
     }
 
-    internal class Candidate(val kind: SearchKind, val id: Int, val title: String, val fields: List<Field>, val item: ScheduleItem? = null)
+    internal class Candidate(val kind: SearchKind, val id: Int, val title: String, val fields: List<Field>, val item: ScheduleItem? = null) {
+        /** The tie-break title: normalised ([SearchText.normalize]). */
+        val sortTitle: String = fields.firstOrNull { it.isTitle }?.normalized?.text ?: SearchText.normalize(title)
+    }
 
     /**
      * The normalised fields and vocabulary of one bundle, built once per bundle (iOS `EventSearchIndex`): the view
      * model warms it on `Dispatchers.Default` when a bundle is applied (`search_index` Trace section), so typing in
      * the search fields only scores. One slot, keyed by the bundle's identity.
      */
-    class Index internal constructor(internal val bundle: EventBundle, internal val candidates: List<Candidate>, internal val vocabulary: Set<String>) {
+    class Index internal constructor(
+        internal val bundle: EventBundle,
+        internal val candidates: List<Candidate>,
+        internal val vocabulary: Set<String>,
+        /** The days clock times are checked on ([TimeMatcher.searchDays]). */
+        internal val searchDays: List<java.time.LocalDate>,
+    ) {
         val size: Int get() = candidates.size
     }
 
@@ -76,7 +85,7 @@ object EventSearch {
         cached?.takeIf { it.bundle === bundle }?.let { return it }
         val candidates = candidates(bundle)
         val vocabulary = candidates.flatMapTo(HashSet()) { c -> c.fields.flatMap { f -> f.normalized.words.map { it.second } } }
-        return Index(bundle, candidates, vocabulary).also { cached = it }
+        return Index(bundle, candidates, vocabulary, TimeMatcher.searchDays(bundle)).also { cached = it }
     }
 
     fun search(
@@ -94,7 +103,7 @@ object EventSearch {
         val tokens = parsed.tokens
         val timeOnly = parsed.isTimeOnly
         val zone = bundle.event.zone
-        val matcher = TimeMatcher(parsed.time, zone, now, TimeMatcher.eventDays(bundle, now))
+        val matcher = TimeMatcher(parsed.time, zone, now, index.searchDays)
 
         val results = candidates.mapNotNull { candidate ->
             if (timeOnly && candidate.kind != SearchKind.SCHEDULE) return@mapNotNull null
@@ -108,16 +117,17 @@ object EventSearch {
                     ItemTiming.ENDED -> PENALTY_ENDED
                     null -> 0.0
                 }
-                SearchResult(candidate.kind, candidate.id, candidate.title, highlights, score + boost, timing)
+                SearchResult(candidate.kind, candidate.id, candidate.title, highlights, score + boost, timing) to candidate.sortTitle
             }
         }
+        // Score (ended items carry −1000, so they come last), then kind order, the normalised title, the id.
         return results
             .sortedWith(
-                compareBy<SearchResult>({ it.timing == ItemTiming.ENDED }, { -it.score }, { it.kind.ordinal })
-                    .thenBy { it.title.lowercase(Locale.ROOT) }
-                    .thenBy { it.id }
+                compareBy<Pair<SearchResult, String>>({ -it.first.score }, { it.first.kind.ordinal }, { it.second })
+                    .thenBy { it.first.id }
             )
             .take(limit)
+            .map { it.first }
     }
 
     /** NOW / NEXT (starts within 2 h) / ENDED, or null for later and untimed items. */
@@ -269,7 +279,7 @@ object EventSearch {
                 title = event.name,
                 fields = listOf(
                     Field(event.name, WEIGHT_PRIMARY, isTitle = true),
-                    Field(event.eventCode, WEIGHT_SECONDARY),
+                    Field(event.eventCode, WEIGHT_PRIMARY),
                     Field(event.address, WEIGHT_SECONDARY),
                     Field(event.description, WEIGHT_TERTIARY),
                 ),

@@ -413,6 +413,13 @@ object ScreenFacts {
 
     fun subject(location: EventLocation): ScreenLayout.Subject = ScreenLayout.Subject(location.category, location.tags)
 
+    /**
+     * [State.withinWalk] for a subject at [distanceMeters] from the attendee (null = no position or no coordinate):
+     * within walking range, 8 km ([Walking.NEARBY_METERS]), "here" included (iOS `ScreenFacts.withinWalk`).
+     */
+    fun withinWalk(distanceMeters: Double?): Boolean =
+        distanceMeters != null && distanceMeters.isFinite() && distanceMeters >= 0 && Walking.isNearby(distanceMeters)
+
     /** `now − sent < window` (a send time in the future counts as within it, like iOS). */
     internal fun sentWithin(sent: Instant, now: Instant, window: Duration): Boolean = Duration.between(sent, now) < window
 }

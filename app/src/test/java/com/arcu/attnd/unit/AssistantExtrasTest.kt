@@ -100,6 +100,17 @@ class AssistantExtrasTest {
     }
 
     @Test
+    fun buttonPeek() {
+        // The same cases as iOS PlanDockTests.testSummaryLine (no plan: no peek on either app's button).
+        fun peek(at: Instant) = LiveAssist.peek(plan, bundle, at, Locale.US)
+        assertNull(LiveAssist.peek(null, bundle, now, Locale.US))
+        assertEquals("Now: Gates open", peek(now))
+        assertEquals("Next: Juniper Lane · 11:00 AM · Main Stage", peek(PlannerFixture.sat("10:40").toInstant()))
+        assertEquals("Now: Juniper Lane · Main Stage", peek(PlannerFixture.sat("11:30").toInstant()))
+        assertTrue(peek(PlannerFixture.sun("08:00").toInstant())!!.startsWith("Your plan is done · "))
+    }
+
+    @Test
     fun shareLinks() {
         val payload = "eyJ2IjoxLCJpZHMiOlsxMDEsMTE0XSwiZCI6IjIwMjYtMTEtMTQifQ"
         assertEquals(JoinLinks.ShareLink("DEMO", payload), JoinLinks.parseShareLink("https://attnd.app/p/DEMO/$payload"))
@@ -110,6 +121,13 @@ class AssistantExtrasTest {
         assertNull(JoinLinks.parseShareLink("https://example.com/p/DEMO/$payload"))
         assertNull(JoinLinks.parseShareLink("https://attnd.app/join/DEMO/"))
         assertNull(JoinLinks.parseShareLink(null))
+        // Dev events link to the dev server (the same cases as iOS AssistantExtrasTests).
+        assertEquals(JoinLinks.ShareLink("DEMO", payload), JoinLinks.parseShareLink("https://dev.attnd.app/p/DEMO/$payload"))
+        assertEquals("https://dev.attnd.app/p/DEMO/eyJ2IjoxLCJpZHMiOlsxMDFdfQ", PlanShare.link("DEMO", listOf(101), host = "dev.attnd.app"))
+        assertEquals("https://attnd.app/p/DEMO/eyJ2IjoxLCJpZHMiOlsxMDFdfQ", PlanShare.link("DEMO", listOf(101)))
+        assertEquals("dev.attnd.app", PlanShare.linkHost("dev.attnd.app"))
+        assertEquals("attnd.app", PlanShare.linkHost("attnd.app"))
+        assertEquals("attnd.app", PlanShare.linkHost("10.0.2.2:8000"))
     }
 
     @Test
@@ -170,6 +188,9 @@ class AssistantExtrasTest {
         assertEquals("4 min walk · 0.2 mi", DayRoutes.legText(upgraded.legs[0], DistanceUnits.IMPERIAL, Locale.US))
         assertTrue(upgraded.legs[1].route.isEstimate)
         assertEquals(route.legs.drop(1), upgraded.legs.drop(1))
+        // A service leg without a time or a line keeps the estimate (iOS AssistantExtrasTests has the same).
+        val unusable = DayRoutes.withServiceLegs(route, listOf(WalkRoute(300.0, 0, listOf(mainStage, panther), false), WalkRoute(300.0, 240, listOf(mainStage), false)))
+        assertEquals(route.legs, unusable.legs)
         // Only checked-off items (the recap).
         assertEquals(listOf(1, 2), DayRoutes.of(plan, bundle, only = setOf(109, 102, 103))!!.stops.map { it.locationId })
         assertNull(DayRoutes.of(plan, bundle, date = saturday.plusDays(1)))

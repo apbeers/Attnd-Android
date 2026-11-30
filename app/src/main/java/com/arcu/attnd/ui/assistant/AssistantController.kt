@@ -40,7 +40,9 @@ import com.arcu.attnd.domain.LiveHints
 import com.arcu.attnd.domain.LocationSample
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.MySchedule
+import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.Plan
+import com.arcu.attnd.domain.PlanCommands
 import com.arcu.attnd.domain.PlanEdit
 import com.arcu.attnd.domain.PlanEditor
 import com.arcu.attnd.domain.PlanOp
@@ -60,6 +62,7 @@ import com.arcu.attnd.domain.ScheduleTarget
 import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.SharedPayload
 import com.arcu.attnd.domain.SharedPlans
+import com.arcu.attnd.domain.SwapCommand
 import com.arcu.attnd.domain.TurnPath
 import com.arcu.attnd.domain.TurnSource
 import kotlinx.coroutines.CancellationException
@@ -158,6 +161,8 @@ data class AssistantState(
     val proposalNote: String? = null,
     /** The Undo card after an applied proposal, until the next turn. */
     val undoOffer: UndoOffer? = null,
+    /** The Ask Attnd button's peek ("Next: Juniper Lane · 11:00 AM · Main Stage", [LiveAssist.peek]); null without a plan. */
+    val peek: String? = null,
 ) {
     /** The follow-up chips above the composer: the last turn's chips. */
     val followUps: List<Chip> get() = turns.lastOrNull()?.takeIf { !it.streaming }?.blocks?.lastOrNull { it is AssistantBlock.Chips }
@@ -202,6 +207,9 @@ class AssistantController(
     val effects: SharedFlow<AssistantEffect> = _effects
 
     private val dispatcher = ActionDispatcher(this)
+
+    /** Share links point at the server in use (dev events link to dev.attnd.app, as iOS). */
+    private val linkHost: String get() = PlanShare.linkHost(com.arcu.attnd.data.net.ServerHost.host)
     private var nextId = 1L
     private var modelJob: Job? = null
     private var planJob: Job? = null
@@ -306,6 +314,12 @@ class AssistantController(
             return
         }
         val started = System.nanoTime()
+        when (val command = planCommand(text, ctx, forced)) {
+            is SwapCommand.Proposal -> return proposeTurn(text, command.proposal, TurnSource.RULES, AssistantIntent.PLAN_EDIT, started, ctx)
+            is SwapCommand.Message ->
+                return finish(text, AssistantTurn(listOf(AssistantBlock.Text(command.text))), TurnSource.RULES, AssistantIntent.PLAN_EDIT, started, ctx)
+            null -> {}
+        }
         val routed = AssistantRouter.route(text, ctx)
         when (AssistantFlow.path(routed.intent, text, ctx.modelAvailable, forced)) {
             TurnPath.SEARCH ->
@@ -376,18 +390,10 @@ class AssistantController(
         toolCalls: Int? = null,
     ) {
         val actionSource = if (source == TurnSource.MODEL) ActionSource.MODEL else ActionSource.RULES
-        val ms0 = (System.nanoTime() - started) / 1_000_000
         val toolField = toolCalls?.let { mapOf("tool_calls" to it) }.orEmpty()
         // A change to My schedule (router, model or a "Which one?" pick of adds / replaces) waits as a proposal card.
         PlanProposals.fromTurn(turn, ctx)?.let { proposal ->
-            append(input, emptyList(), source, replace = pendingId)
-            propose(proposal)
-            AppLog.info(
-                LogEvent.ASSISTANT_TURN, "Assistant turn (${if (source == TurnSource.MODEL) "model" else "rules"})",
-                mapOf("path" to if (source == TurnSource.MODEL) "model" else "rules", "intent" to intent.name.lowercase(), "ms" to ms0, "blocks" to 0, "fallback" to (modelTried && fallback)) +
-                    toolField + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
-            )
-            remember(ctx.bundle.event.id, input, AssistantTurn(listOf(AssistantBlock.Text(proposal.summary))))
+            proposeTurn(input, proposal, source, intent, started, ctx, modelTried && fallback, pendingId, toolField)
             return
         }
         var blocks = turn.blocks
@@ -421,6 +427,32 @@ class AssistantController(
             ) + toolField + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
         )
         remember(ctx.bundle.event.id, input, AssistantTurn(validated))
+    }
+
+    /**
+     * A typed turn that changes My schedule: the user's bubble (replacing the pending model turn [pendingId]),
+     * then the proposal card; logged as an `assistant.turn` and remembered as its summary.
+     */
+    private fun proposeTurn(
+        input: String?,
+        proposal: PlanProposal,
+        source: TurnSource,
+        intent: AssistantIntent,
+        started: Long,
+        ctx: AssistantContext,
+        fallback: Boolean = false,
+        pendingId: Long? = null,
+        toolField: Map<String, Any?> = emptyMap(),
+    ) {
+        append(input, emptyList(), source, replace = pendingId)
+        propose(proposal)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        AppLog.info(
+            LogEvent.ASSISTANT_TURN, "Assistant turn (${if (source == TurnSource.MODEL) "model" else "rules"})",
+            mapOf("path" to if (source == TurnSource.MODEL) "model" else "rules", "intent" to intent.name.lowercase(), "ms" to ms, "blocks" to 0, "fallback" to fallback) +
+                toolField + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
+        )
+        remember(ctx.bundle.event.id, input, AssistantTurn(listOf(AssistantBlock.Text(proposal.summary))))
     }
 
     /**
@@ -774,12 +806,12 @@ class AssistantController(
             }
             ActionName.SHARE_PLAN -> {
                 val plan = plan() ?: return ActionOutcome.Failed(AssistantRouter.NO_PLAN_TEXT)
-                share(PlanShare.planLink(plan, bundle), "plan", plan.itemIds.size, "My schedule for ${bundle.event.name}", "share_sheet")
+                share(PlanShare.planLink(plan, bundle, linkHost), "plan", plan.itemIds.size, MyScheduleText.planShareTitle(plan), "share_sheet")
                 ActionOutcome.Done()
             }
             ActionName.SHARE_ITEM -> {
                 val id = action.id("id", 's') ?: return ActionOutcome.Failed("I couldn't find that.")
-                share(PlanShare.itemLink(id, bundle), "item", 1, bundle.scheduleItem(id)?.name ?: bundle.event.name, "share_sheet")
+                share(PlanShare.itemLink(id, bundle, linkHost), "item", 1, bundle.scheduleItem(id)?.name ?: bundle.event.name, "share_sheet")
                 ActionOutcome.Done()
             }
             ActionName.OPEN -> {
@@ -895,9 +927,9 @@ class AssistantController(
     fun shareLink(target: String): String? {
         val bundle = repository.bundle.value ?: return null
         return when (target) {
-            "plan" -> schedule.dayPlan(bundle.event.id, bundle)?.let { PlanShare.planLink(it, bundle) }
-            "schedule" -> PlanShare.scheduleLink(schedule.schedule(bundle.event.id), bundle)
-            else -> EntityRef.parse(target.removePrefix("item:"))?.let { PlanShare.itemLink(it.id, bundle) }
+            "plan" -> schedule.dayPlan(bundle.event.id, bundle)?.let { PlanShare.planLink(it, bundle, linkHost) }
+            "schedule" -> PlanShare.scheduleLink(schedule.schedule(bundle.event.id), bundle, linkHost)
+            else -> EntityRef.parse(target.removePrefix("item:"))?.let { PlanShare.itemLink(it.id, bundle, linkHost) }
         }
     }
 
@@ -910,7 +942,11 @@ class AssistantController(
             "schedule" -> schedule.schedule(bundle.event.id).itemIds.size
             else -> 1
         }
-        val title = if (isPlan) "My schedule for ${bundle.event.name}" else EntityRef.parse(target.removePrefix("item:"))?.name(bundle) ?: bundle.event.name
+        val title = when (target) {
+            "plan" -> schedule.dayPlan(bundle.event.id, bundle)?.let(MyScheduleText::planShareTitle) ?: "My schedule"
+            "schedule" -> MyScheduleText.shareTitle(bundle.event.name)
+            else -> EntityRef.parse(target.removePrefix("item:"))?.name(bundle) ?: bundle.event.name
+        }
         share(link, if (isPlan) "plan" else "item", items, title, via)
     }
 
@@ -1026,7 +1062,7 @@ class AssistantController(
     fun refreshLive(now: Instant = Instant.now()) {
         val bundle = repository.bundle.value
         if (bundle == null) {
-            _state.update { it.copy(live = LiveHints(), wantsLocation = false) }
+            _state.update { it.copy(live = LiveHints(), wantsLocation = false, peek = null) }
             return
         }
         val eventId = bundle.event.id
@@ -1046,19 +1082,32 @@ class AssistantController(
         val today = now.atZone(bundle.event.zone).toLocalDate()
         val day = plan?.days?.firstOrNull { it.date == today }?.items.orEmpty()
         val wants = day.isNotEmpty() && !now.isBefore(day.first().start.minus(LOCATION_LEAD)) && now.isBefore(day.last().end.plus(LOCATION_TAIL))
-        _state.update { it.copy(live = hints, wantsLocation = wants, canUndo = schedule.history(eventId).canUndo) }
+        val peek = LiveAssist.peek(plan, bundle, now)
+        _state.update { it.copy(live = hints, wantsLocation = wants, canUndo = schedule.history(eventId).canUndo, peek = peek) }
     }
 
-    private companion object {
-        const val THINKING = "Thinking…"
-        const val PLANNING = "Planning your day…"
+    internal companion object {
+        private const val THINKING = "Thinking…"
+        private const val PLANNING = "Planning your day…"
 
         /** The reason of entries a shared plan added (one list §1). */
-        const val SHARED_REASON = "In a shared plan"
-        val SAMPLE_WINDOW: Duration = Duration.ofHours(3)
-        const val MAX_SAMPLES = 600
-        val RECENT: Duration = Duration.ofMinutes(5)
-        val LOCATION_LEAD: Duration = Duration.ofHours(2)
-        val LOCATION_TAIL: Duration = Duration.ofMinutes(30)
+        private const val SHARED_REASON = "In a shared plan"
+        private val SAMPLE_WINDOW: Duration = Duration.ofHours(3)
+        private const val MAX_SAMPLES = 600
+        private val RECENT: Duration = Duration.ofMinutes(5)
+        private val LOCATION_LEAD: Duration = Duration.ofHours(2)
+        private val LOCATION_TAIL: Duration = Duration.ofMinutes(30)
+
+        /**
+         * What a typed turn becomes before the router (iOS `submit`, the eval's order): "swap the next thing" /
+         * "replace Velvet Mesquite" → its alternatives as a proposal, or a line saying why not
+         * ([PlanCommands.swap]); "music, food, then more music" → one sequence proposal ([PlanCommands.sequence]).
+         * null: neither (or a forced Search / Ask turn): the router takes it.
+         */
+        fun planCommand(text: String, ctx: AssistantContext, forced: TurnPath? = null): SwapCommand? {
+            if (forced == TurnPath.SEARCH || forced == TurnPath.ASK) return null
+            PlanCommands.swap(text, ctx)?.let { return it }
+            return PlanCommands.sequence(text, ctx)?.let { SwapCommand.Proposal(it) }
+        }
     }
 }

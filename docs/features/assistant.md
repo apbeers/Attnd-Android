@@ -78,8 +78,10 @@ run as plain JSON text:
   `{"answer":"Taco Row is open until 9."}`; `AssistantTools.parse` reads the first balanced object (aliases `name` /
   `arguments` / `params` / `text` accepted).
 - `ToolTurn.step(raw)` → `Continue` (the `RESULT tool: …` line for the next round and the working line's stage),
-  `Finish` (the assembled turn) or `Fail`. `MAX_ROUNDS` = 4 calls, then "No more tool calls: reply with
-  {"answer":"…"} now."; `MAX_ERRORS` = 2 per tool.
+  `Finish` (the assembled turn) or `Fail`. `MAX_ROUNDS` = 4 calls (the shared cap), then "No more tool calls: reply
+  with {"answer":"…"} now."; `MAX_ERRORS` = 2 per tool.
+- **Context overflow**: ML Kit's `REQUEST_TOO_LARGE` (`OnDeviceAssistant.toolRound` → `AssistantTools.ContextOverflow`)
+  restarts the turn once at half `BASE_LIMIT` (`assistant.error` `kind: context_window`); a second one → the router.
 - **The loop** (`AssistantTools.run`, pure, tested with a fake model in `AssistantToolsTest`): every round re-sends the
   whole prompt: the base prompt + each earlier round as `CALL {…}` / `RESULT tool: …` (newest kept, older results
   collapsed past `RESULTS_LIMIT` = 900 tokens) + `REPLY:`. One round = `OnDeviceAssistant.toolRound` (non-streaming
@@ -96,8 +98,8 @@ run as plain JSON text:
 - **`AskAttndChat`**: one continuous chat per event. The working line is `AssistantState.stage` ("Thinking…", then the
   tool loop's stages; the router's from `AssistantFlow.stageFor`); answers render with `AssistantBlockView`, cards open
   their item on the chat's own back stack. A write's Undo / Redo sits under its turn. Before anything is asked: Your Day
-  (`PlanTimeline` of the derived day plan, else the `my_day` component) and the event's `PlanRequest.examples` as the
-  follow-up chips. Overflow menu → Clear chat. New lines are followed only while the list is at the bottom (a send
+  (`PlanTimeline` of the derived day plan, else the `my_day` component) and no chips (the follow-up chips are the last
+  turn's). Overflow menu → Clear chat. New lines are followed only while the list is at the bottom (a send
   always scrolls).
 - **Live hints** (`LiveHintRules`) at the top of the chat: running late, recap, gap fillers, skipped chips. The running
   late banner also shows on every tab (`ui/AttndApp.kt`; Directions / "Swap for Y" / "Remove X" previewed as
@@ -105,14 +107,21 @@ run as plain JSON text:
   (`LiveLocationSampler` → `rememberUserLocation`), hints refreshed every minute; auto check-off logs `live.checkoff`
   auto, and started rows have a check toggle. A like clash after a like elsewhere → snackbar "Replace X with this?"
   (Preview → Ask Attnd).
-- **Proposal card** under the last turn: its pill ("−2 items, +1 lunch break"), sentence and the changed rows of its day
+- **Button peek**: with a plan the floating Ask Attnd button is extended with `LiveAssist.peek` ("Now: X · Place",
+  "Next: Juniper Lane · 11:00 AM · Main Stage", "Your plan is done · …"; `AssistantState.peek`, refreshed with the live
+  hints; `SearchFab` in the bottom bar's Scaffold, not the rail).
+- **Proposal card** under the last turn: its pill (`ProposalText.pill`: one option → "−2 items, +1 lunch break", more
+  → "Pick one of 3"), sentence and the changed rows of its day
   (≤ 8): ADD / REPLACE options as dashed rows, each tap applies that option; removed / replaced crossed out, "Moves to
-  8:00 PM", added rows and meals; Cancel + Apply (SHARED: Use this plan / Merge with mine). "no" / Esc / Back / Cancel
-  drops it ("… · Cancelled" stays in the chat); another turn leaves "… · Not applied". Applied through the dispatcher
+  8:00 PM", added rows and meals; Cancel + Apply (SHARED: Use this plan / Merge with mine). A typed reply goes through
+  `ProposalReply` (the shared word lists; "option 5" of 3 → "There are only 3 options." and the card stays). "no" /
+  Esc / Back / Cancel drops it ("… · Cancelled" stays in the chat); another turn leaves "… · Not applied". Applied through the dispatcher
   (MANUAL) as My schedule edits with one Undo step, then the Undo card ("Schedule updated · Undo").
 - **Wide** (an expanded window, `PanePair`): the chat beside the last shown component, large
   (`AssistantState.lastComponent`, else Your Day).
-- **Turn plumbing**: `AssistantController.submit` → `ProposalReply` → `AssistantRouter.route` → `AssistantFlow.path`;
+- **Turn plumbing**: `AssistantController.submit` → `ProposalReply` → `AssistantController.planCommand` (as iOS:
+  `PlanCommands.swap`, then `sequence`, each a proposal card; not for a forced Search / Ask turn) →
+  `AssistantRouter.route` → `AssistantFlow.path`;
   actions run through `ActionDispatcher` → the controller's `ActionExecutor`: likes with the API-009 count, plan edits /
   versions / undo via `ScheduleController.applyPlan` / `undo` (My schedule's history ≤ 20), check-offs, settings
   (POST_NOTIFICATIONS requested first), share, open, directions. Chips run with source RULES, the UI's own buttons as
@@ -125,7 +134,8 @@ run as plain JSON text:
   timeline with real legs, check-offs, day total, map), setting (switch), summary, share (`QrImage` + Share / Copy
   link), chips, confirm; screen components through the shared renderer (`ui/components/ComponentView.kt`).
 - **Day routes**: `WalkRouter.dayLegs` makes one multi-waypoint Routes API `computeRoutes` call for the day (2–25
-  stops, field mask `routes.legs.*`, cached per key); `DayRoutes.withServiceLegs` applies the 2.5 × rule per leg.
+  stops, field mask `routes.legs.*`, cached per key); `DayRoutes.withServiceLegs` keeps a leg only when
+  `Walking.accept(route, straight)` (a time, ≥ 2 points, ≤ 2.5 × the straight line).
 - User-facing domain text: "In your schedule", "2 items and 0 places", WhyNot "(in your schedule)",
   `EventSearch.HEARTED_TITLE` = "My Schedule"; entity chips "Add to my schedule" / "Remove from my schedule".
 - "add X to my calendar" answers "Attnd doesn't add things to your calendar." (+ Share my plan); `add_to_calendar` is
@@ -134,8 +144,10 @@ run as plain JSON text:
 
 ## Share links
 
-`PlanShare.planLink` / `itemLink` / `scheduleLink` via the share sheet (`share.created`). `/p/` App Links
-(`android:pathPrefix="/p/"`, also from the QR scanner and the code field) → `EventViewModel.openShareLink`: join the
+`PlanShare.planLink` / `itemLink` / `scheduleLink` via the share sheet (`share.created`), built for the server in use
+(`PlanShare.linkHost(ServerHost.host)`: dev.attnd.app on the dev server, else attnd.app). `JoinLinks.parseShareLink`
+reads `PlanShare.LINK_HOSTS` (attnd.app, www., dev.attnd.app). `/p/` App Links (`android:pathPrefix="/p/"`, attnd.app
+only in the manifest; dev links arrive through the QR scanner and the code field) → `EventViewModel.openShareLink`: join the
 event, then a read-only shared plan turn (`share.opened` viewed / use / merge); "Use this plan" = `SharedPlans.use`,
 "Merge with mine" = `SharedPlans.merge` (`GroupPlan` over every shared plan received + own likes, via `groupLikes`).
 
@@ -153,7 +165,7 @@ event, then a read-only shared plan turn (`share.opened` viewed / use / merge); 
 The shared catalogue (attnd-web [`docs/assistant_eval/`](../../../Attnd-Web/docs/assistant_eval/README.md)):
 `scripts/assistant_eval/sync_data.py` copies `questions.json` and `demo_bundle.json` into
 `app/src/test/resources/assistant_eval/`. The runner and grader (`AssistantEval.kt`, iOS `AssistantEval.swift`'s
-rules; a turn as `AssistantController.submit` runs it, plus swap / sequence) live in `app/src/evalShared/java/`, in both
+rules; a turn as `AssistantController.submit` runs it, swap / sequence included) live in `app/src/evalShared/java/`, in both
 the unit and the instrumented test source sets.
 - **Router mode** (`AssistantEvalTest`): the catalogue check and every `critical` question in every unit run; the full
   run with `./gradlew testDebugUnitTest -PassistantEval --tests '*AssistantEvalTest*'` (or
@@ -175,24 +187,11 @@ and `QrCodeTest` (reference hashes from python-qrcode), on `AssistantFixture` (o
 
 ## Differences from the shared rules
 
-- **JSON tool protocol, no session**: every round re-sends the whole prompt (CONVERSATION and EVENT INFO each time),
-  ≤ 4 calls a turn. Why: ML Kit's Prompt API has neither sessions nor tool calling.
+- **JSON tool protocol, no session**: every round re-sends the whole prompt (CONVERSATION and EVENT INFO each time);
+  the context-overflow retry restarts the whole turn. Why: ML Kit's Prompt API has neither sessions nor tool calling.
 - **Ask Attnd before the model is ready**: DOWNLOADABLE / DOWNLOADING phones get the chat on the router with the
   download card and the "Needs on-device AI" note (iOS shows the chat only with the model). Why: Gemini Nano is often
   downloadable but not yet on the phone.
-- **Swap and sequence commands don't run in the chat**: `PlanCommands.swap` / `sequence` exist and are tested, and the
-  eval runs them, but `AssistantController.submit` goes from the proposal reply straight to the router, so "swap the
-  next thing" and "music, food, then more music" take the router / model path. A gap to close.
-- **`ProposalReply`**: an option number above the count answers "There are only N options." ("There's only one
-  suggestion.") and keeps the proposal; "this one", "no thank you", "dont", "not that", "leave it" are also replies;
-  number words ("option two") are not.
-- **Pill texts** (`PlanProposals`): add with several options "Pick one of N to add"; replace "Swap X for Y" / "Pick a
-  replacement for X"; a shared plan "Shared plan · <diff>" (iOS: the diff text, or "Pick one of N").
-- **Live hints show in the chat and the running late banner on every tab** (iOS has no hints in its chat).
-- **Before anything is asked** the follow-up chips are the event's plan request examples (iOS shows none).
-- **Share links** are read and built for attnd.app only (`JoinLinks.parseShareLink`, `PlanShare.BASE`), not
-  dev.attnd.app.
+- **The running late banner also shows on every tab** (iOS: the Live Activity's Leave now). Why: where else the
+  hints show is each app's (shared §11), and iOS puts Leave now on the Lock Screen instead.
 - **QR code**: an in-house encoder (`QrCode.kt`), as the app takes no third-party libraries.
-- `ActionContext.isAppClip` / `ActionName.APP_CLIP_WRITES` are kept for parity with the iOS port but always false
-  (Android has no App Clip).
-- Removed, as on iOS: the home-screen widget, AppFunctions (and KSP) and dynamic shortcuts.

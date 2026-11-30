@@ -22,7 +22,7 @@ data class AssistantContext(
     val now: Instant,
     /** The user's position, only when location is permitted and known. */
     val user: GeoPoint? = null,
-    /** The planner may make plans (model available, not the App Clip). */
+    /** The planner may make plans (the on-device model is available). */
     val canPlan: Boolean = true,
     /** Ask (the on-device model) is available; the router is then only the fallback. */
     val modelAvailable: Boolean = false,

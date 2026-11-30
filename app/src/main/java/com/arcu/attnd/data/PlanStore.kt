@@ -159,10 +159,21 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
         changed()
     }
 
-    fun dismissedUrgent(eventId: Int): Int? = prefs.dismissedUrgent(eventId)
+    /**
+     * Urgent announcements dismissed anywhere (Home's card, the Live Update's Dismiss): one set per event, like iOS
+     * `dismissedUrgentIds`, so a dismissal hides it on Home and the Lock Screen alike.
+     */
+    fun dismissedUrgent(eventId: Int): Set<Int> = prefs.homeUrgentDismissed(eventId) + setOfNotNull(prefs.dismissedUrgent(eventId))
 
     fun dismissUrgent(eventId: Int, id: Int) {
-        prefs.setDismissedUrgent(eventId, id)
+        prefs.setHomeUrgentDismissed(eventId, prefs.homeUrgentDismissed(eventId) + id)
+        changed()
+    }
+
+    /** Undo of [dismissUrgent]. */
+    fun restoreUrgent(eventId: Int, id: Int) {
+        prefs.setHomeUrgentDismissed(eventId, prefs.homeUrgentDismissed(eventId) - id)
+        if (prefs.dismissedUrgent(eventId) == id) prefs.clearDismissedUrgent(eventId)
         changed()
     }
 
@@ -171,6 +182,14 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
 
     fun markReminderShown(eventId: Int, itemId: Int) {
         prefs.setRemindersShown(eventId, (remindersShown(eventId) + itemId).sorted().joinToString(","))
+    }
+
+    /** The reminders that waited for their time at the last update ([LiveFollow.dueReminders]: a late alarm still shows them). */
+    fun remindersPending(eventId: Int): Set<Int> =
+        prefs.remindersPending(eventId)?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet().orEmpty()
+
+    fun setRemindersPending(eventId: Int, keys: Set<Int>) {
+        if (keys != remindersPending(eventId)) prefs.setRemindersPending(eventId, keys.sorted().joinToString(","))
     }
 
     private companion object {

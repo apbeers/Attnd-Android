@@ -1,10 +1,12 @@
 package com.arcu.attnd.data
 
 import com.arcu.attnd.domain.AppLog
+import com.arcu.attnd.domain.AssistantTools
 import com.arcu.attnd.domain.LogCategory
 import com.arcu.attnd.domain.LogLevel
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.TextPart
@@ -110,7 +112,13 @@ class OnDeviceAssistant {
      * is short and only the whole reply can be read. Throws on failure (quota, busy, …); the caller falls
      * back to the rule-based router.
      */
-    suspend fun toolRound(prompt: String): String = generate(prompt, TURN_TEMPERATURE, MAX_TURN_TOKENS)
+    /** One round of the JSON tool loop; a prompt over the window → [AssistantTools.ContextOverflow] (the loop retries once, shorter). */
+    suspend fun toolRound(prompt: String): String = try {
+        generate(prompt, TURN_TEMPERATURE, MAX_TURN_TOKENS)
+    } catch (e: GenAiException) {
+        if (e.errorCode == GenAiException.ErrorCode.REQUEST_TOO_LARGE) throw AssistantTools.ContextOverflow(e)
+        throw e
+    }
 
     private suspend fun generate(prompt: String, temperature: Float, maxTokens: Int): String {
         val model = model() ?: throw IllegalStateException("On-device AI isn't available on this device.")

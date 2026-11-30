@@ -80,7 +80,8 @@ class AttndApplication : Application() {
         LogContext.anonId = prefs.anonId()
         val logStore = LogStore(File(filesDir, "logs"))
         val logSink = AndroidLogSink(this, logStore)
-        AppLog.minLevel = if (BuildConfig.DEV) LogLevel.DEBUG else DebugMode.RELEASE_LEVEL
+        // Breadcrumbs start once DiagnosticsController turns production error uploads on.
+        AppLog.setLevels(if (BuildConfig.DEV) LogLevel.DEBUG else DebugMode.RELEASE_LEVEL, breadcrumbs = false)
         // Debug and dev builds: a record missing one of its event's required fields is flagged in logcat.
         if (BuildConfig.DEV) {
             AppLog.onMissingFields = { event, missing -> Log.w("Attnd/logging", "${event.key} is missing required fields $missing") }

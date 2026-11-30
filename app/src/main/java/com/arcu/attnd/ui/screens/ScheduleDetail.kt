@@ -160,7 +160,7 @@ private fun ShareButton(bundle: EventBundle, item: ScheduleItem) {
     if (LocalScreenshotMode.current) return
     val context = LocalContext.current
     OutlinedButton(onClick = {
-        val link = PlanShare.itemLink(item.id, bundle)
+        val link = PlanShare.itemLink(item.id, bundle, PlanShare.linkHost(com.arcu.attnd.data.net.ServerHost.host))
         AppLog.info(
             LogEvent.SHARE_CREATED, "Share link made (item)",
             mapOf("target" to "item", "items" to 1, "payload_len" to link.substringAfterLast('/').length, "via" to "share_sheet"),

@@ -110,7 +110,10 @@ fun LocationDetail(
     modifier: Modifier = Modifier,
 ) {
     val now = rememberNow()
-    val sections = rememberSections(LayoutScreen.PLACE_DETAIL, bundle, now, ScreenFacts.subject(location)) { b, state ->
+    // `within_walk` (API-024): the attendee within 8 km of the place (no position in screenshot mode).
+    val user = if (LocalScreenshotMode.current) null else rememberUserLocation()
+    val withinWalk = ScreenFacts.withinWalk(user?.let { u -> location.coordinate?.let { Geo.distanceMeters(u, it) } })
+    val sections = rememberSections(LayoutScreen.PLACE_DETAIL, bundle, now, ScreenFacts.subject(location), withinWalk) { b, state ->
         ScreenFacts.place(location, b, state)
     }
     Column(modifier.fillMaxSize()) {

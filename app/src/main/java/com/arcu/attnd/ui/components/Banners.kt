@@ -141,7 +141,8 @@ fun SwipeUpToDismiss(onDismiss: () -> Unit, modifier: Modifier = Modifier, conte
 /**
  * The floating status pills (iOS `eventStatusBanners`): "Event ended", "Offline · Updated 2:14 PM ·
  * everything still works" / "Can't update · …" and (phase 9) "Instant updates on", top to bottom,
- * overlaid top-centre of the tab content (no layout space), clear of the status bar and cutouts. Each
+ * centred at the top of the tab content: above it on Home and the list tabs, overlaid on the map
+ * ([StatusBadges.reservesSpace]), clear of the status bar and cutouts. Each
  * swipes away for the session ([onDismiss]); Options → Status keeps the same information.
  */
 @Composable

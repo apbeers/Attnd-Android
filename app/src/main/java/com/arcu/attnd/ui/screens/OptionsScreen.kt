@@ -125,7 +125,7 @@ fun OptionsScreen(
     var confirmLeave by remember { mutableStateOf(false) }
     var showLogs by rememberSaveable { mutableStateOf(false) }
     if (showLogs && logs != null) {
-        LogViewerScreen(logs, title = if (diagnostics.debugMode) "Logs" else "Recent logs", onBack = { showLogs = false })
+        LogViewerScreen(logs, title = diagnostics.viewerTitle, onBack = { showLogs = false })
         return
     }
     var showEventInfo by rememberSaveable { mutableStateOf(false) }
@@ -516,7 +516,7 @@ private fun DiagnosticsSection(
             OutlinedButton(onClick = onShowLogs, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Filled.Subject, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.debugMode) "Logs" else "Recent logs")
+                Text(state.viewerTitle)
             }
         }
     }

@@ -89,7 +89,9 @@ ignores it on large screens anyway).
 - **Hinges are reported while flat open**: a horizontal hinge means tabletop only when the window is half-opened
   (`halfOpened`), a vertical one splits columns flat or half-open, and a zero-width hinge counts
   (`FoldRulesTest.foldPosture_android`).
-- **The Undo toast's pane follows any tap**, not only the heart's (Compose sees every pointer down cheaply).
+- **The Undo toast's pane comes from the last pointer down anywhere** (Compose sees every one cheaply), iOS records
+  only the heart's tap: the same pane in practice, since every other Undo source (Home's urgent card, the chat's
+  proposals) sits in the primary pane, iOS's fallback.
 - **Not built**: At the Event mode and its offer (`TabletopGlance.isLive` / `shouldOffer` exist, nothing draws the
   offer) and the other iOS-only Duo screens (time travel, stage vs stage, flyer + map, drag between panes, the
   planning board); see the parity plan.
