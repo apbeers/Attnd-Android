@@ -10,9 +10,9 @@
 # (the app joins DEMO through the normal lookup/join path and shows that screen), waits, and saves
 # build/screenshots/raw/<screen>.png. compose_screenshots.py turns those into listing images.
 # Special screens: `assistant` (Ask Attnd with two turns answered by the rules; checked by its title)
-# and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted, every other notification
-# is snoozed, the notification shade is opened over the app and captured with its UI dump as
-# <screen>.xml, then closed; compose_screenshots.py keeps only the status bar and the Live Update card).
+# and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted, the screen is turned
+# off and on so the lock screen shows it under the clock (silent notifications, such as the emulator's
+# keyboard and serial console notices, stay hidden there), captured, then unlocked for the next screen).
 #
 # Env (all optional):
 #   SYSTEM_IMAGE     default system-images;android-37.0;google_apis;x86_64 (targetSdk 37; stable
@@ -193,21 +193,24 @@ live_posted() {
   "$ADB" shell dumpsys notification --noredact 2> /dev/null | grep -qF "|$PACKAGE|$LIVE_NOTIFICATION_ID|"
 }
 
-# Snoozes every notification that isn't the app's (the emulator's "keyboard configured" / "serial
-# console" notices), so the shade shows the Live Update alone.
-hide_other_notifications() {
-  local key
-  for key in $("$ADB" shell cmd notification list 2> /dev/null | tr -d '\r'); do
-    case "$key" in
-      *"|$PACKAGE|"*) ;;
-      *) "$ADB" shell cmd notification snooze --for 3600000 "$key" > /dev/null 2>&1 || echo "  could not snooze $key" >&2 ;;
-    esac
-  done
+# The lock screen shows notifications (private ones in full) but not silent ones, whatever the image's
+# defaults; the emulator has no PIN, so waking it shows the lock screen without a challenge.
+lock_screen_settings() {
+  sh_adb locksettings set-disabled false || true  # a swipe lock screen, in case the image starts without one
+  sh_adb settings put secure lock_screen_show_notifications 1
+  sh_adb settings put secure lock_screen_allow_private_notifications 1
+  sh_adb settings put secure lock_screen_show_silent_notifications 0
+}
+
+unlock() {
+  sh_adb input keyevent KEYCODE_WAKEUP
+  sh_adb wm dismiss-keyguard
+  sleep 2
 }
 
 capture() {
   local screen=$1
-  sh_adb cmd statusbar collapse  # a shade left open by a failed `live` attempt
+  unlock  # a lock screen left by a failed `live` attempt
   sh_adb am force-stop "$PACKAGE"
   sh_adb pm clear "$PACKAGE"  # fresh start: no saved event, no dismissed banners (and no permissions)
   # The Live Update needs the notification permission (screenshot mode never asks for it).
@@ -247,14 +250,19 @@ capture() {
       sleep 2
       waited=$((waited + 2))
     done
-    hide_other_notifications
-    sh_adb cmd statusbar expand-notifications
-    sleep 4  # the shade's animation (animations are off) and the notification's progress drawing
+    lock_screen_settings
+    sh_adb input keyevent KEYCODE_SLEEP
+    sleep 3
+    sh_adb input keyevent KEYCODE_WAKEUP  # no PIN: the lock screen, not swiped away
+    sleep 2
     demo clock -e hhmm 0941
+    sleep 4  # the lock screen's notification list and the Live Update's progress drawing
+    if ! "$ADB" shell dumpsys window 2> /dev/null | grep -qiE 'keyguardshowing=true|showinglockscreen=true'; then
+      echo "::warning::live: the lock screen may not be showing (dumpsys window reports no keyguard)"
+    fi
     "$ADB" exec-out screencap -p > "$OUT/$screen.png"
-    ui_dump > "$OUT/$screen.xml"  # where the Live Update card is (compose_screenshots.py crops to it)
-    sh_adb cmd statusbar collapse
-    echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes, notification shade)"
+    unlock
+    echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes, lock screen)"
     return 0
   fi
   "$ADB" exec-out screencap -p > "$OUT/$screen.png"

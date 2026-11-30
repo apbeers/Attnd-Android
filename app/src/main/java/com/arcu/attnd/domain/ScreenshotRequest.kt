@@ -14,7 +14,7 @@ enum class ScreenshotScreen(val key: String) {
     NOTIFICATIONS("notifications"),
     /** Ask Attnd over Home: [ScreenshotRequest.ASK_NEXT] and [ScreenshotRequest.ASK_PLAN], answered by the rules (no Gemini Nano). */
     ASSISTANT("assistant"),
-    /** Home with the Live Update posted; the script opens the notification shade over it. */
+    /** Home with the Live Update posted; the script captures it on the lock screen. */
     LIVE("live");
 
     companion object {
