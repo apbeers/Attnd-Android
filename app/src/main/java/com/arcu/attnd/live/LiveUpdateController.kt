@@ -89,7 +89,8 @@ class LiveUpdateController(
 
     /**
      * The store screenshot of the Live Update (`ScreenshotScreen.LIVE`): it follows the event whatever "Follow on
-     * Lock Screen" says, without reminders, the urgent mode or wake-ups, and writes nothing to the device.
+     * Lock Screen" says, without reminders, the urgent mode or wake-ups, and writes nothing to the device. It posts on
+     * [LiveNotifications.CHANNEL_SCREENSHOT] (DEFAULT importance) so the lock screen shows it.
      */
     @Volatile
     var screenshot: Boolean = false
@@ -186,7 +187,7 @@ class LiveUpdateController(
 
         // Not reposted on a day the user swiped it away.
         val dismissedToday = !shot && plans.liveDismissedOn(eventId) == today.toString()
-        if (state != null && !dismissedToday) post(bundle, state) else cancelLive(if (dismissedToday) "user" else "day_over")
+        if (state != null && !dismissedToday) post(bundle, state, shot) else cancelLive(if (dismissedToday) "user" else "day_over")
 
         val reminderWakes = later.map { it.fireAt.minus(LiveFollow.REMINDER_EARLY) }
         // live.reminder.scheduled: only when the set of pending reminders changes (not every recompute).
@@ -202,10 +203,10 @@ class LiveUpdateController(
         schedule(if (shot) null else listOfNotNull(wake, leaveBy).minOrNull())
     }
 
-    private fun post(bundle: EventBundle, state: LiveState) {
+    private fun post(bundle: EventBundle, state: LiveState, screenshot: Boolean) {
         var failure: Pair<String, Throwable?>? = null
         val posted = try {
-            LiveNotifications.showLive(appContext, bundle, state).also { if (!it) failure = PerfMetric.LIVE_DENIED to null }
+            LiveNotifications.showLive(appContext, bundle, state, screenshot).also { if (!it) failure = PerfMetric.LIVE_DENIED to null }
         } catch (e: RuntimeException) {
             // Logged below (live.start.failed, once until it posts again).
             failure = PerfMetric.LIVE_ERROR to e

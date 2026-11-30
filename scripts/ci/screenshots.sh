@@ -12,7 +12,10 @@
 # Special screens: `assistant` (Ask Attnd with two turns answered by the rules; checked by its title)
 # and `live` (POST_NOTIFICATIONS granted first; once the Live Update is posted, the screen is turned
 # off and on so the lock screen shows it under the clock (silent notifications, such as the emulator's
-# keyboard and serial console notices, stay hidden there), captured, then unlocked for the next screen).
+# keyboard and serial console notices, stay hidden there; the app posts it on a DEFAULT-importance
+# screenshot channel so it isn't one of them), captured, then unlocked for the next screen). For `live`
+# the device clock is set to LIVE_CLOCK today in LIVE_ZONE (the lock screen's big clock can't be
+# faked by demo mode) before the app starts, and restored afterwards.
 #
 # Env (all optional):
 #   SYSTEM_IMAGE     default system-images;android-37.0;google_apis;x86_64 (targetSdk 37; stable
@@ -23,6 +26,8 @@
 #   SCREENS          space-separated screens (default: the keys in store/en-US/captions.txt)
 #   SETTLE_SECONDS   wait after launch before capturing (default 25; the map needs tiles)
 #   LIVE_WAIT_SECONDS  how long `live` waits for the Live Update to be posted (default 30)
+#   LIVE_CLOCK       the lock screen's time for `live` (default 09:41, as the demo status bar)
+#   LIVE_ZONE        its time zone (default America/Chicago: the DEMO event is in Fort Worth)
 #   OUT              output directory (default build/screenshots/raw)
 set -euo pipefail
 
@@ -33,6 +38,8 @@ SYSTEM_IMAGE=${SYSTEM_IMAGE:-"system-images;android-37.0;google_apis;x86_64"}
 DEVICE_PROFILES=${DEVICE_PROFILES:-"pixel_10_pro_xl pixel_9_pro_xl pixel_8_pro pixel_7_pro"}
 SETTLE_SECONDS=${SETTLE_SECONDS:-25}
 LIVE_WAIT_SECONDS=${LIVE_WAIT_SECONDS:-30}
+LIVE_CLOCK=${LIVE_CLOCK:-09:41}
+LIVE_ZONE=${LIVE_ZONE:-America/Chicago}
 LIVE_NOTIFICATION_ID=7001  # LiveNotifications.LIVE_NOTIFICATION_ID
 CAPTIONS=${CAPTIONS:-store/en-US/captions.txt}
 AVD_NAME=attnd_store
@@ -202,6 +209,37 @@ lock_screen_settings() {
   sh_adb settings put secure lock_screen_show_silent_notifications 0
 }
 
+# The device clock at LIVE_CLOCK today in LIVE_ZONE (auto time off), for the lock screen's big clock.
+# `cmd alarm` needs no root; `adb root` + `date` is the fallback. restore_clock undoes it.
+CLOCK_SET=""
+set_clock() {
+  local target now
+  target=$(TZ="$LIVE_ZONE" date -d "today $LIVE_CLOCK" +%s)
+  SAVED_ZONE=$("$ADB" shell getprop persist.sys.timezone | tr -d '\r')
+  SAVED_AUTO_TIME=$("$ADB" shell settings get global auto_time | tr -d '\r')
+  SAVED_AUTO_ZONE=$("$ADB" shell settings get global auto_time_zone | tr -d '\r')
+  CLOCK_SET=1
+  sh_adb settings put global auto_time 0
+  sh_adb settings put global auto_time_zone 0
+  sh_adb cmd alarm set-timezone "$LIVE_ZONE" \
+    || { "$ADB" root > /dev/null 2>&1; "$ADB" wait-for-device; sh_adb setprop persist.sys.timezone "$LIVE_ZONE"; } || true
+  sh_adb cmd alarm set-time "${target}000" \
+    || { "$ADB" root > /dev/null 2>&1; "$ADB" wait-for-device; sh_adb date "@$target"; } || true
+  now=$("$ADB" shell date +%H:%M | tr -d '\r')
+  if [ "$now" != "$LIVE_CLOCK" ]; then
+    echo "::warning::live: could not set the device clock to $LIVE_CLOCK $LIVE_ZONE (it shows $now); the lock screen shows the real time"
+  fi
+}
+
+restore_clock() {
+  [ -n "$CLOCK_SET" ] || return 0
+  CLOCK_SET=""
+  sh_adb cmd alarm set-time "$(date +%s%3N)" || sh_adb date "@$(date +%s)" || true
+  [ -z "$SAVED_ZONE" ] || sh_adb cmd alarm set-timezone "$SAVED_ZONE" || sh_adb setprop persist.sys.timezone "$SAVED_ZONE" || true
+  sh_adb settings put global auto_time "${SAVED_AUTO_TIME:-1}" || true
+  sh_adb settings put global auto_time_zone "${SAVED_AUTO_ZONE:-1}" || true
+}
+
 unlock() {
   sh_adb input keyevent KEYCODE_WAKEUP
   sh_adb wm dismiss-keyguard
@@ -211,10 +249,15 @@ unlock() {
 capture() {
   local screen=$1
   unlock  # a lock screen left by a failed `live` attempt
+  restore_clock  # and its clock
   sh_adb am force-stop "$PACKAGE"
   sh_adb pm clear "$PACKAGE"  # fresh start: no saved event, no dismissed banners (and no permissions)
   # The Live Update needs the notification permission (screenshot mode never asks for it).
-  if [ "$screen" = live ]; then sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS; fi
+  # The lock screen's clock: set before the app starts, so the Live Update is made for that time too.
+  if [ "$screen" = live ]; then
+    sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
+    set_clock
+  fi
   sh_adb am start -W -n "$PACKAGE/$ACTIVITY" --es attnd_screenshot "$screen"
   sleep "$SETTLE_SECONDS"
   demo clock -e hhmm 0941  # re-assert in case SystemUI restarted
@@ -262,6 +305,7 @@ capture() {
     fi
     "$ADB" exec-out screencap -p > "$OUT/$screen.png"
     unlock
+    restore_clock
     echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes, lock screen)"
     return 0
   fi
