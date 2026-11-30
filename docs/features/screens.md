@@ -54,7 +54,8 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   (`URGENT_WINDOW` 12 h), `OnboardingLayout`, and the fold rules `DetailColumns`, `HomeColumns`, `TabletopSplit`.
   Tests `ScreenLayoutTest` (iOS `ScreenLayoutTests`' in-scope cases), `ComponentTest`, `ScreenPartsTest`.
 - **Environment** (`ui/components/ScreenEnv.kt`): `ScreenEnv` / `LocalScreenEnv`, provided in `AttndApp`, carries
-  `layoutsEnabled` (false in screenshot mode: always the built-in screens), `modelAvailable` and `hasSchedule` (plan
+  `layoutsEnabled` (false in the tab screens' store screenshots, `AppUiState.legacyTabs`: the built-in screens; the
+  Home, Ask Attnd and Live Update shots use the event's layouts), `modelAvailable` and `hasSchedule` (plan
   and likes). `rememberSections(screen, bundle, now, subject, facts)` = `ScreenLayout.resolve`;
   `rememberLayoutSections(screen, bundle)` = `ScreenLayout.sections` before facts (iOS `layoutSections`).
 - **`within_walk`**: the place detail passes `ScreenFacts.withinWalk(distance)` (the attendee within 8 km of the
@@ -105,7 +106,7 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
 
 - `DisplayConfig.resolve` (`domain/DisplayConfig.kt`) applies the defaults (`DEFAULT_*`, `MAX_TABS` = 5,
   `parseHexColor` accepts `#RRGGBB` or `#AARRGGBB`) and builds `layout` (`TabLayout.resolve`) and `legacyLayout`
-  (screenshot mode); `tabLayout(screenshotMode)` picks one. `tabs` are the organizer tabs shown (Home left out).
+  (the tab screens' store screenshots, without Home); `tabLayout(screenshotMode)` picks one. `tabs` are the organizer tabs shown (Home left out).
   Tests `DisplayConfigTest`, `TabLayoutTest`.
 - `TabLayout` / `EventTab` (`domain/TabLayout.kt`, iOS 1:1): icons Home `Home`, Map `Map`, Places `List`, Schedule
   `CalendarMonth`, Flyer `Description`, Updates `Notifications`; `withHome`, `optionsTab`, `title`, `usageName`;

@@ -227,6 +227,9 @@ jobs:
           NOTES: ${{ vars.RELEASE_NOTES || '' }}
           # Production releases also publish the listing text (it is shared by every track, so never on develop).
           LISTING: ${{ github.ref == 'refs/heads/main' && 'store/en-US' || '' }}
+          # Production releases also give every testing track (internal, closed, open) the same version code, so no
+          # track keeps an older build that Play's target-API policy would flag.
+          ALL_TRACKS: ${{ github.ref == 'refs/heads/main' && !inputs.play_draft && '1' || '' }}
         run: |
           python3 -m pip install --quiet "pyjwt[crypto]"
           # Release builds also give Play their R8 mapping (and native symbols, if any) in the same edit.
@@ -235,7 +238,7 @@ jobs:
           python3 scripts/ci/play_publish.py bundle/app.aab \
             --track "$TRACK" --rollout "$ROLLOUT" --notes "$NOTES" --notes-file store/en-US/release_notes.txt \
             ${LISTING:+--listing "$LISTING"} ${MAPPING:+--mapping "$MAPPING"} ${NATIVE:+--native-symbols "$NATIVE"} \
-            ${DRAFT:+--draft}
+            ${DRAFT:+--draft} ${ALL_TRACKS:+--all-tracks}
 
   integration:
     # Live API tests through the app's real client (HttpClient → AttndApi → ApiMapper), pure JVM, against

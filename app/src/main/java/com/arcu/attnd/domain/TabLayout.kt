@@ -8,7 +8,7 @@ package com.arcu.attnd.domain
  *   listed or, by default, when the event has a flyer), at most [DisplayConfig.MAX_TABS], so never a
  *   "more" item. No My plan and no Explore tab.
  * - The tab selected after joining: `default_tab` when listed, else Map, else the first.
- * - Home (API-024): always on, first and the default tab ([withHome]); never in screenshot mode.
+ * - Home (API-024): always on, first and the default tab ([withHome]); not in the tab screens' store screenshots.
  * - The Locations tab is titled "Places"; screenshot mode keeps "Locations" so the store screenshots stay.
  * - Options (the gear) is on one tab's root only: Home's header row, else Updates, else the first tab.
  */

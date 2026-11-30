@@ -36,6 +36,13 @@ object LiveNotifications {
     const val CHANNEL_REMINDERS = "reminders"
     const val CHANNEL_URGENT = "urgent_updates"
 
+    /**
+     * Store screenshots only (`ScreenshotScreen.LIVE`, debug builds): the Live Update on a DEFAULT-importance
+     * channel (no sound, no vibration, still posted silently), so the lock screen shows it while it hides silent
+     * notifications (the emulator's own). Created only when that screenshot posts; never in normal use.
+     */
+    const val CHANNEL_SCREENSHOT = "live_update_screenshot"
+
     const val LIVE_NOTIFICATION_ID = 7_001
     private const val REMINDER_ID_BASE = 8_000_000
 
@@ -74,10 +81,27 @@ object LiveNotifications {
         )
     }
 
-    /** Posts the Live Update; false when it can't be shown (no POST_NOTIFICATIONS). */
+    /** The [CHANNEL_SCREENSHOT] channel (idempotent). */
+    private fun createScreenshotChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_SCREENSHOT, context.getString(R.string.live_channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = context.getString(R.string.live_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+        )
+    }
+
+    /**
+     * Posts the Live Update; false when it can't be shown (no POST_NOTIFICATIONS). [screenshot]: the store
+     * screenshot's own channel ([CHANNEL_SCREENSHOT]), same content and style.
+     */
     @SuppressLint("MissingPermission") // checked by PushNotifications.hasPermission()
-    fun showLive(context: Context, bundle: EventBundle, state: LiveState): Boolean {
+    fun showLive(context: Context, bundle: EventBundle, state: LiveState, screenshot: Boolean = false): Boolean {
         if (!PushNotifications.hasPermission(context)) return false
+        if (screenshot) createScreenshotChannel(context)
         val eventId = bundle.event.id
         val focus = state.focus
         val urgent = state.urgent
@@ -92,7 +116,7 @@ object LiveNotifications {
         // API-023: the theme's light primary, else accent_color, else the brand; urgent stays red.
         val accent = LiveTheme.accent(bundle.event.theme, bundle.display.accentColor) ?: context.getColor(R.color.attnd_primary)
         val isUrgent = state.mode == LiveMode.URGENT && urgent != null
-        val builder = NotificationCompat.Builder(context, CHANNEL_LIVE)
+        val builder = NotificationCompat.Builder(context, if (screenshot) CHANNEL_SCREENSHOT else CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_attnd)
             .setColor(if (isUrgent) context.getColor(R.color.live_urgent) else accent)
             .setContentTitle(state.title)

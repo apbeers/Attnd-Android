@@ -53,6 +53,21 @@ class ScheduleController(
     /** A check-off by tap or auto check-off (outside the Undo history); true when it changed. */
     fun setCheckedOff(eventId: Int, itemId: Int, done: Boolean): Boolean = store.setCheckedOff(eventId, itemId, done)
 
+    /** Store-screenshot mode: My schedule in memory from now on, never stored ([ScheduleStore.useMemory]). */
+    fun useMemoryStorage() = store.useMemory()
+
+    /**
+     * Store-screenshot mode: puts [targets] into My schedule (places without a time) with no API-009 count
+     * and no Undo step. Call after [useMemoryStorage].
+     */
+    fun seed(eventId: Int, targets: List<ScheduleTarget>) {
+        val current = currentBundle(eventId)
+        store.update(eventId) { schedule ->
+            targets.forEach { schedule.add(it) }
+            if (current != null) schedule.fillFingerprints(current)
+        }
+    }
+
     fun isLiked(eventId: Int, kind: SearchKind, id: Int): Boolean = ScheduleTarget(kind, id) in store.schedule(eventId)
 
     private var dayCache: Pair<List<Any?>, Plan?>? = null

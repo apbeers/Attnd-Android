@@ -13,7 +13,7 @@ import java.time.Instant
 
 /**
  * What the server-driven screens (API-024, iOS `AppState.screenSections`) read beyond the bundle:
- * the layouts to use (null = the built-in ones; always null in screenshot mode) and the facts the
+ * the layouts to use (null = the built-in ones; always null in the screenshots of the tab screens) and the facts the
  * `when` conditions ask for. Provided once around the event UI.
  */
 @Immutable
@@ -51,7 +51,7 @@ fun rememberSections(
 /**
  * A screen's sections before the facts decide visibility (iOS `AppState.layoutSections`). Catalogue 2's tab
  * screens (`schedule_tab`, `places_tab`, `updates_tab`, `onboarding`) have no built-in layout: empty = today's
- * screen. Always empty in screenshot mode (the built-in screens).
+ * screen. Always empty in the screenshots of the tab screens (the built-in screens).
  */
 @Composable
 fun rememberLayoutSections(screen: LayoutScreen, bundle: EventBundle): List<LayoutSection> {

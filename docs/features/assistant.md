@@ -60,8 +60,10 @@ Everything is local: no server or API change, and the typed text only ever goes 
 ## Who gets it
 
 The floating **Ask Attnd** button (`AutoAwesome`) shows on phones where `checkStatus()` isn't UNAVAILABLE (AVAILABLE,
-DOWNLOADABLE, DOWNLOADING; `AppUiState.planButton`); other phones get the plain search button and search sheet. Never in
-screenshot mode. Ask Attnd is a full-screen destination over the tabs (`AppUiState.planOpen`, Close / Back;
+DOWNLOADABLE, DOWNLOADING; `AppUiState.planButton`); other phones get the plain search button and search sheet. In
+screenshot mode only in the Home, Ask Attnd and Live Update shots; the Ask Attnd shot opens the chat with "What's up
+next?" (the router) and "Plan the rest of my day" (the plain rules, a proposal card, nothing applied), with the chat,
+the conversation and My schedule kept in memory (`PlanStore.useMemory`, `ScheduleStore.useMemory`). Ask Attnd is a full-screen destination over the tabs (`AppUiState.planOpen`, Close / Back;
 `PlanDestination` in `ui/AttndApp.kt`) opened by the button, plan links (`attnd-open://<e>/plan`), proposals
 (`AssistantHost.onProposal`), shared `/p/` links and onboarding examples.
 - **While the model still has to download** (DOWNLOADABLE / DOWNLOADING) the chat opens with a small card (Download /
@@ -100,7 +102,10 @@ run as plain JSON text:
   their item on the chat's own back stack. A write's Undo / Redo sits under its turn. Before anything is asked: Your Day
   (`PlanTimeline` of the derived day plan, else the `my_day` component) and no chips (the follow-up chips are the last
   turn's). Overflow menu → Clear chat. New lines are followed only while the list is at the bottom (a send
-  always scrolls).
+  always scrolls); the store screenshot stays at the top. The composer is always at the bottom of the chat pane; the
+  supporting pane (`LastComponentPane`: the last component, else Your Day) sits beside it on wide windows and below it
+  only in tabletop. (Fixed Nov 30, 2026: on tall phones, 900 dp and up, Material3 adaptive 1.3's extra vertical
+  partition put the composer mid-screen over Your Day; see `PanePair` in `docs/features/foldables.md`.)
 - **Live hints** (`LiveHintRules`) at the top of the chat: running late, recap, gap fillers, skipped chips. The running
   late banner also shows on every tab (`ui/AttndApp.kt`; Directions / "Swap for Y" / "Remove X" previewed as
   proposals). Position samples only while the event UI is visible and a planned item is on within 2 h

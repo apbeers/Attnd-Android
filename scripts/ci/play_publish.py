@@ -244,6 +244,20 @@ def publish_bundle(token, package, args, fields=None):
         release['releaseNotes'] = [{'language': LANGUAGE, 'text': notes}]
     call(token, 'PUT', f'{API}/{package}/edits/{edit}/tracks/{args.track}',
          body={'track': args.track, 'releases': [release]})
+    others = []
+    if args.all_tracks and not args.draft:
+        # Every other track (internal, closed, open, custom closed tracks) gets the same version code in the same
+        # edit, so no track keeps an older build (Play's target-API policy warns about any active track).
+        tracks = call(token, 'GET', f'{API}/{package}/edits/{edit}/tracks').get('tracks', [])
+        for t in tracks:
+            name = t.get('track')
+            if not name or name == args.track:
+                continue
+            other = {'versionCodes': [str(version_code)], 'status': 'completed'}
+            if notes:
+                other['releaseNotes'] = release['releaseNotes']
+            call(token, 'PUT', f'{API}/{package}/edits/{edit}/tracks/{name}', body={'track': name, 'releases': [other]})
+            others.append(name)
     if fields and args.draft:
         print('Draft: the listing text is left out (committing it would send it for review).')
         fields = None
@@ -262,6 +276,8 @@ def publish_bundle(token, package, args, fields=None):
         print(f'Released {version_code} to the {args.track} track'
               + (f' at {args.rollout:.0%} rollout' if args.rollout < 1 else '')
               + (' (not sent for review)' if hold else ''))
+        if others:
+            print(f'Also released {version_code} to: {", ".join(others)}')
 
 
 def publish_listing(token, package, fields, images, not_for_review=False):
@@ -306,6 +322,8 @@ def main():
     parser.add_argument('--check', action='store_true', help='listing mode: validate only, upload nothing')
     parser.add_argument('--not-for-review', action='store_true',
                         help="commit with changesNotSentForReview (send from Play Console)")
+    parser.add_argument('--all-tracks', action='store_true',
+                        help='bundle mode: also give every other track (internal, closed, open) this version code')
     parser.add_argument('--draft', action='store_true',
                         help='bundle mode: a draft release, committed without sending anything for review')
     args = parser.parse_args()

@@ -31,8 +31,22 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
 
     private fun changed() = _version.update { it + 1 }
 
+    /** Store-screenshot mode: the chat and the conversation stay in this process ([useMemory]); null otherwise. */
+    @Volatile
+    private var memory: HashMap<String, String>? = null
+
+    /**
+     * Store-screenshot mode: from now on the Ask Attnd chat and the model's conversation are kept in memory,
+     * starting empty: nothing is read from or written to the device for them.
+     */
+    @Synchronized
+    fun useMemory() {
+        if (memory == null) memory = HashMap()
+    }
+
     @Synchronized
     fun conversation(eventId: Int): AssistantConversation {
+        memory?.let { texts -> return AssistantConversation.decode(texts["conversation-$eventId.json"]) }
         read("conversation-$eventId.json")?.let { return AssistantConversation.decode(it) }
         // Older builds kept it in the preferences: move it to its file once.
         val old = prefs.assistantConversation(eventId) ?: return AssistantConversation()
@@ -44,6 +58,10 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
     @Synchronized
     fun setConversation(eventId: Int, conversation: AssistantConversation) {
         val text = conversation.turns.takeIf { it.isNotEmpty() }?.let { conversation.encode() }
+        memory?.let { texts ->
+            if (text == null) texts.remove("conversation-$eventId.json") else texts["conversation-$eventId.json"] = text
+            return
+        }
         if (dir == null) {
             prefs.setAssistantConversation(eventId, text)
             return
@@ -54,10 +72,17 @@ class PlanStore(private val prefs: DevicePrefs, private val dir: File? = null) {
 
     /** The Ask Attnd chat (≤ 40 turns, kept after leaving like the conversation). */
     @Synchronized
-    fun chat(eventId: Int): ChatTranscript = ChatTranscript.decode(read("transcript-$eventId.json"))
+    fun chat(eventId: Int): ChatTranscript {
+        val texts = memory
+        return ChatTranscript.decode(if (texts != null) texts["transcript-$eventId.json"] else read("transcript-$eventId.json"))
+    }
 
     @Synchronized
     fun setChat(eventId: Int, chat: ChatTranscript) {
+        memory?.let { texts ->
+            if (chat.entries.isEmpty()) texts.remove("transcript-$eventId.json") else texts["transcript-$eventId.json"] = chat.encode()
+            return
+        }
         // The old answer card's transcript preference was never shown: drop it.
         prefs.setAssistantTranscript(eventId, null)
         if (chat.entries.isEmpty()) delete("transcript-$eventId.json") else write("transcript-$eventId.json", chat.encode())

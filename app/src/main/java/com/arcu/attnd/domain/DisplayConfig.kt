@@ -60,7 +60,7 @@ data class DisplayConfig(
     val logoUrl: String?,
     /** The navigation (iOS `TabLayout`): Home first and the default, then the event's tabs. */
     val layout: TabLayout = TabLayout.resolve(null, null, hasFlyer = false),
-    /** Screenshot mode's navigation: the listed tabs without Home (store screenshots keep today's tabs). */
+    /** The navigation of the tab screens' store screenshots: the listed tabs without Home (Home's own shot uses [layout]). */
     val legacyLayout: TabLayout = TabLayout.resolve(null, null, hasFlyer = false, screenshotMode = true),
 ) {
     /** The navigation for the mode. */

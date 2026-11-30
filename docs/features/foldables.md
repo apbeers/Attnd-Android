@@ -43,7 +43,9 @@ ignores it on large screens anyway).
   (`calculateThreePaneScaffoldValue`, main = the destination, the supporting pane's default `Reflow` strategy). The
   scaffold keeps panes off a separating vertical hinge (`excludedBounds`), shows the main pane alone on compact
   windows and, in tabletop (two vertical partitions), reflows the supporting pane below the main one; `PanePair`
-  itself reads no hinge. `main(split)` is told whether the supporting pane is on screen. Used by:
+  itself reads no hinge. Material3 adaptive 1.3 also gives a single-column window of expanded height (≥ 900 dp: a tall
+  phone) two vertical partitions; `PanePair` turns that off outside tabletop (`directive.copy(maxVerticalPartitions =
+  1)`), so a tall phone shows the main pane alone like any other phone. `main(split)` is told whether the supporting pane is on screen. Used by:
   - the **Map** (`ui/MapTab.kt`): `twoPanesOnMediumWidth`, the supporting pane unless `secondary_pane` is `none`; a
     place tapped in the pane becomes the map's selected pin (`MapUiState.paneFocusId`, one-shot);
   - **Home** (`HomeScreen.kt`) and **Ask Attnd** (`ui/assistant/PlanChat.kt`: the chat + `LastComponentPane`):

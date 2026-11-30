@@ -110,7 +110,9 @@ Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage ke
 
 ## Differences from the shared rules
 
-- **Screenshot mode** (debug-only store captures): `AppUiState.mySchedule` is null there so no My schedule section,
-  Up Next or chip appears (as on iOS), and therefore the heart only toggles (no menu, no snackbar); iOS keeps the menu
-  and toast in memory. Nobody taps hearts during a capture, and giving the heart its own schedule there would mean a
-  second schedule field in the UI state just for that mode.
+- **Screenshot mode** (debug-only store captures): My schedule lives in memory only (`ScheduleStore.useMemory`,
+  `ScheduleController.useMemoryStorage`; nothing read from or written to the device). The Home, Ask Attnd and Live
+  Update shots seed it (`ScreenshotRequest.seed`: the item on now and the next non-overlapping ones, three in all, plus
+  two places without a time; `ScheduleController.seed`, no count, no Undo step) and show it. The tab screens' shots
+  have `AppUiState.mySchedule` null so no My schedule section, Up Next or chip appears (as on iOS), and therefore the
+  heart only toggles (no menu, no snackbar); iOS keeps the menu and toast in memory.

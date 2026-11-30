@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
  * absorbed once ([MySchedule.absorb]: `source: planner`, meal places, the preferences, the check-offs)
  * and its keys deleted, so re-running finds nothing and changes nothing. [version] changes on every write.
  */
-class ScheduleStore(private val storage: Storage) {
+class ScheduleStore(private var storage: Storage) {
 
     /** Where the texts live ([DevicePrefs] in the app, a map in tests). */
     interface Storage {
@@ -42,6 +42,40 @@ class ScheduleStore(private val storage: Storage) {
         fun legacyPlan(eventId: Int): String?
         fun legacyPlanHistory(eventId: Int): String?
         fun deleteLegacyPlan(eventId: Int)
+    }
+
+    /**
+     * Store-screenshot mode: from now on My schedule lives in this process only, starting empty, and nothing
+     * is read from or written to the device (the seeded schedule, Ask Attnd's proposals, the Undo history).
+     */
+    @Synchronized
+    fun useMemory() {
+        if (storage is MemoryStorage) return
+        storage = MemoryStorage()
+        cache.clear()
+        histories.clear()
+        _version.update { it + 1 }
+    }
+
+    /** [Storage] in a map (screenshot mode, tests). */
+    class MemoryStorage : Storage {
+        private val texts = HashMap<String, String>()
+        private fun put(key: String, value: String?) {
+            if (value == null) texts.remove(key) else texts[key] = value
+        }
+        override fun mySchedule(eventId: Int) = texts["schedule$eventId"]
+        override fun setMySchedule(eventId: Int, value: String) = put("schedule$eventId", value)
+        override fun hearts(eventId: Int) = texts["hearts$eventId"]
+        override fun setHearts(eventId: Int, value: String) = put("hearts$eventId", value)
+        override fun history(eventId: Int) = texts["history$eventId"]
+        override fun setHistory(eventId: Int, value: String?) = put("history$eventId", value)
+        override fun preferences(eventId: Int) = texts["preferences$eventId"]
+        override fun setPreferences(eventId: Int, value: String) = put("preferences$eventId", value)
+        override fun checkedOff(eventId: Int) = texts["checked$eventId"]
+        override fun setCheckedOff(eventId: Int, value: String) = put("checked$eventId", value)
+        override fun legacyPlan(eventId: Int): String? = null
+        override fun legacyPlanHistory(eventId: Int): String? = null
+        override fun deleteLegacyPlan(eventId: Int) = Unit
     }
 
     private val cache = HashMap<Int, MySchedule>()
