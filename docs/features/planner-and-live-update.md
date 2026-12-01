@@ -88,9 +88,10 @@ the runtime is in `live/`.
   Dismiss (urgent). Swiping it away = not reposted that day (`deleteIntent`). Options offers "Live Updates are off for
   Attnd. Turn on" when `canPostPromotedNotifications()` is false (opens
   `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`).
-- **Start**: while an activity is started (`AndroidLogSink.isForeground`; `EventViewModel.foregroundSync` refreshes it
-  on every resume) the Live Update posts at once, even for a day ahead; in the background it appears at `startAt`
-  (`LiveFollow.decision` StartNow) and keeps updating while up (`LiveNotifications.isShowing`).
+- **Start**: it appears at `startAt` (3 h before the first followed entry or the gates; `LiveFollow.decision`
+  StartNow), from an alarm or a refresh (`EventViewModel.foregroundSync` refreshes on every resume), never earlier, in
+  the foreground too (`LiveFollow.showsDay`); once up it keeps updating on its day (`LiveNotifications.isShowing`).
+  The store shot always shows it.
 - **Screenshot mode**: nothing is posted (`LiveUpdateController.suspended`) except in the Live Update store shot
   (`ScreenshotScreen.LIVE`, `LiveUpdateController.screenshot`): it follows the joined event and the in-memory My
   schedule whatever Follow says, without reminders, the urgent mode, the day's dismissal, wake-ups or anything stored,
@@ -119,8 +120,8 @@ the runtime is in `live/`.
 - **Stale text is not drawn**: `stale_text` is decoded and kept (`LiveContent.staleText`, `LiveFollow.staleAt`), but a
   notification can't change itself when it goes stale; the ≥ 15 min wake-ups repost fresh content instead (platform).
 - **No scheduled start, "tap to follow" notification or Start Now**: iOS needs them because ActivityKit can't start an
-  activity from the background; Android posts from an alarm at `startAt`, and in the foreground both apps start at
-  once, so there is no lead left to skip (platform).
+  activity from the background; Android posts from an alarm at `startAt`. There is no explicit start before
+  `startAt` on Android (iOS's Start Now skips the lead on the day itself) (platform).
 - **A swiped-away Live Update stays away for the day** (`deleteIntent`, `PlanStore.liveDismissedOn`; turning Follow on
   Lock Screen off and on brings it back); iOS starts a dismissed activity again on the next foreground visit. Kept:
   Android's Live Update guidance asks apps to respect a dismissal.
