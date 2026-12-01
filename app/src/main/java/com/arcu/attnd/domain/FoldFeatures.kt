@@ -2,7 +2,6 @@ package com.arcu.attnd.domain
 
 import java.time.Duration
 import java.time.Instant
-import java.util.Locale
 
 /**
  * Which part of the width the Undo toast may use (iOS `UndoToastPane`): one pane of an unfolded foldable (the one
@@ -68,14 +67,9 @@ data class TabletopGlance(
             }
         }
 
-        /** The glance's live countdown to Next (iOS `Text(timerInterval:)`): "1:05:09", "12:05", "0:09"; never negative. */
-        fun countdown(from: Instant, to: Instant): String {
-            val total = maxOf(Duration.between(from, to).seconds, 0)
-            val h = total / 3600
-            val m = (total % 3600) / 60
-            val s = total % 60
-            return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
-        }
+        /** The glance's countdown to Next ([CountdownText]): "1:05:09", "12:05", "0:09", "3d 4h 12m"; "0:00", never negative. */
+        fun countdown(from: Instant, to: Instant): String = CountdownText.format(CountdownText.seconds(from, to)) ?: "0:00"
+
 
         /** The At the Event mode is offered once (phase 10b draws the offer). */
         fun shouldOffer(live: Boolean, alreadyOffered: Boolean, modeOn: Boolean): Boolean = live && !alreadyOffered && !modeOn

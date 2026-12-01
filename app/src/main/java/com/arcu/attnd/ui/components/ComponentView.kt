@@ -83,7 +83,6 @@ import com.arcu.attnd.ui.sections.SectionCard
 import com.arcu.attnd.ui.sections.SectionTitle
 import com.arcu.attnd.ui.sections.TextSection
 import kotlinx.coroutines.launch
-import java.time.Duration
 import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -312,18 +311,17 @@ private fun UrgentCard(notification: EventNotification, bundle: EventBundle, onO
     }
 }
 
-/** Until the gates open: "Starts in 2:14:05" and the start in the event's zone. */
+/**
+ * Until the gates open: "Starts in 2:14:05" ([CountdownClock]: "3d 4h 12m", "45 days" further out) and the start in
+ * the event's zone.
+ */
 @Composable
 private fun EventCountdown(bundle: EventBundle, title: String?, modifier: Modifier) {
-    val now = rememberNow(1_000L)
     val start = bundle.event.startTime ?: return
-    val left = Duration.between(now, start.toInstant())
-    if (left.isNegative || left.isZero) return
-    val seconds = left.seconds
-    val text = "%d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)
+    if (rememberCountdownSeconds(start.toInstant()) <= 0) return
     SectionCard(modifier.semantics(mergeDescendants = true) {}) {
         Text(title ?: "Starts in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        CountdownClock(start.toInstant(), MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold))
         Text(EventTime.formatDateTime(start, bundle.event.zone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

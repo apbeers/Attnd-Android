@@ -63,6 +63,7 @@ import com.arcu.attnd.domain.LayoutSection
 import com.arcu.attnd.domain.RefKind
 import com.arcu.attnd.domain.ScheduleItem
 import com.arcu.attnd.domain.ScreenFacts
+import com.arcu.attnd.domain.CountdownText
 import com.arcu.attnd.domain.TabletopGlance
 import com.arcu.attnd.domain.TabletopSplit
 import com.arcu.attnd.domain.TimeMatcher
@@ -75,6 +76,7 @@ import com.arcu.attnd.ui.components.PanePair
 import com.arcu.attnd.ui.components.LocalComponentHost
 import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.RefreshBox
+import com.arcu.attnd.ui.components.rememberCountdownSeconds
 import com.arcu.attnd.ui.components.rememberNow
 import com.arcu.attnd.ui.components.rememberSections
 import kotlinx.coroutines.delay
@@ -259,8 +261,10 @@ private fun GlanceSlot(
             }
             val start = item.startTime?.toInstant()
             if (isNext && start != null && start.isAfter(now)) {
+                val left = rememberCountdownSeconds(start)
                 BasicText(
-                    TabletopGlance.countdown(now, start),
+                    CountdownText.format(left) ?: "0:00",
+                    modifier = Modifier.semantics { CountdownText.accessibilityLabel(left)?.let { contentDescription = it } },
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, color = primary, fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 34.sp),
