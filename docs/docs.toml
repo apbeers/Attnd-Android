@@ -8,7 +8,7 @@ doc_chars = 40000
 
 [coverage]
 include = ["**"]
-exclude = ["docs/**", "CLAUDE.md", ".claude/**", "local.properties"]
+exclude = ["docs/**", "CLAUDE.md", "LICENSE.md", "README.md", ".claude/**", "local.properties"]
 
 [paths]
 allow_missing = ["local.properties", "signing.properties", "google-services.json", "app/google-services.json", "filesDir/event_bundle.json", "attnd_device.xml", "mapping.txt", "filesDir/logs/current.jsonl", "previous.jsonl", "current.jsonl", "filesDir/logs/crash.txt"]
