@@ -36,6 +36,8 @@ code (`../Attnd-iOS`) and its docs are the reference.
 
 ## Rules for code here
 
+- **Before committing**, run `python3 scripts/arch/check.py --changed origin/develop` and fix the warnings in files you
+  touched (rules in `docs/arch.toml`; `../Attnd-Web/docs/system/architecture-checks.md` → App rules).
 - **No third-party libraries**: Kotlin stdlib and kotlinx, AndroidX / Jetpack, and the Google first-party SDKs the app
   genuinely needs (no Retrofit, OkHttp, Gson, Coil…). Versions in `gradle/libs.versions.toml`
   ([`docs/stack.md`](docs/stack.md)).

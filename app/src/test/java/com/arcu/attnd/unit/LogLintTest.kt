@@ -6,12 +6,11 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Source checks over `src/main` (docs/shared/logging.md §3):
- * - no silent catch: every `catch` block logs (`AppLog.…`), rethrows, catches `CancellationException`, says where it
- *   is logged (`Logged by …` / `Logged below …` / `Logged in …`) or says why not in a comment `Not logged: <reason>`
- *   (the allowlist, kept next to the code);
- * - every `AppLog` call names a generated [LogEvent] and passes its event's required fields (literal keys; calls whose
- *   fields are built elsewhere are listed in [DYNAMIC_FIELDS] after checking them by hand).
+ * Source check over `src/main` (docs/shared/logging.md §3): every `AppLog` call names a generated [LogEvent] and passes
+ * its event's required fields (literal keys; calls whose fields are built elsewhere are listed in [DYNAMIC_FIELDS]
+ * after checking them by hand). It needs the compiled catalogue, so it stays a test.
+ *
+ * "No silent catch" moved to the architecture check (docs/arch.toml `no-silent-catch`, scripts/arch/check.py).
  */
 class LogLintTest {
 
@@ -26,23 +25,6 @@ class LogLintTest {
     @Test
     fun sourcesAreFound() {
         assertTrue("run from the app module", sources.size > 100)
-    }
-
-    @Test
-    fun noSilentCatchBlocks() {
-        val catchStart = Regex("""catch\s*\(([^)]*)\)\s*\{""")
-        val silent = mutableListOf<String>()
-        sources.forEach { file ->
-            val text = file.readText()
-            catchStart.findAll(text).forEach { m ->
-                val body = block(text, m.range.last + 1)
-                val ok = "AppLog." in body || Regex("""\bthrow\b""").containsMatchIn(body) ||
-                    "CancellationException" in m.groupValues[1] || "Not logged:" in body ||
-                    Regex("""Logged (below|by|in) """).containsMatchIn(body)
-                if (!ok) silent += "${file.rel()}:${line(text, m.range.first)} catch (${m.groupValues[1]})"
-            }
-        }
-        assertTrue("Catch blocks that neither log nor say why not (`// Not logged: <reason>`):\n" + silent.joinToString("\n"), silent.isEmpty())
     }
 
     @Test
@@ -86,20 +68,6 @@ class LogLintTest {
         )
 
         private fun line(text: String, index: Int) = text.substring(0, index).count { it == '\n' } + 1
-
-        /** The text of the `{ … }` block whose body starts at [start] (after its `{`). */
-        private fun block(text: String, start: Int): String {
-            var depth = 1
-            var i = start
-            while (i < text.length && depth > 0) {
-                when (text[i]) {
-                    '{' -> depth++
-                    '}' -> depth--
-                }
-                i++
-            }
-            return text.substring(start, (i - 1).coerceAtLeast(start))
-        }
 
         /** The top-level arguments of the call whose `(` ends at [start], or null if unbalanced. */
         private fun args(text: String, start: Int): List<String>? {

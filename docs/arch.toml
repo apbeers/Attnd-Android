@@ -1,6 +1,194 @@
-# attnd-android's architecture rules for scripts/arch/check.py (the same engine as attnd-web's; how it works, the severities
-# and how to add a rule: ../Attnd-Web/docs/system/architecture-checks.md). No rules yet: they come with the next phase,
-# each starting at severity "warn".
+# attnd-android's architecture rules for scripts/arch/check.py (the same engine as attnd-web's; how it works, the
+# matchers, the severities and how to add a rule: ../Attnd-Web/docs/system/architecture-checks.md → App rules).
+# Every rule starts at severity "warn" (reported, never fails CI); flip one to "error" once it is clean.
+# Allow-lists say why next to each entry.
 
 [repo]
 name = "attnd-android"
+
+[report]
+annotations_per_rule = 10
+
+# --- packages -------------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "approved-dependencies"
+area = "packages"
+severity = "warn"
+matcher = "dependencies"
+description = "gradle/libs.versions.toml lists only Kotlin / kotlinx, AndroidX / Jetpack and the Google first-party SDKs (no Retrofit, OkHttp, Gson, Coil…)."
+doc = "docs/stack.md"
+hint = "Write it with the platform, kotlinx or AndroidX; a new Google first-party SDK the app genuinely needs goes into docs/stack.md and `approved` here."
+manifest = "gradle/libs.versions.toml"
+format = "gradle-catalog"
+approved = ["androidx.*", "org.jetbrains.kotlinx:*", "org.jetbrains.kotlin:*", "com.google.android.gms:*",
+            "com.google.android.play:*", "com.google.android.material:*", "com.google.maps.android:*",
+            "com.google.mlkit:*", "com.google.firebase:*", "com.android.installreferrer:*",
+            "junit:junit"]   # junit: unit tests only (testImplementation)
+
+[[rule]]
+id = "no-inline-dependencies"
+area = "packages"
+severity = "warn"
+matcher = "pattern"
+description = "Dependencies come from the version catalog, not \"group:name:version\" strings in a build script."
+doc = "docs/stack.md"
+hint = "Add it to gradle/libs.versions.toml (where approved-dependencies checks it) and use libs.<alias>."
+paths = ["**/*.gradle.kts", "**/*.gradle"]
+pattern = '(?:implementation|api|compileOnly|runtimeOnly|ksp|kapt|\w*[Tt]estImplementation)\s*\(\s*"[^"$]+:[^"]+"'
+
+# --- layering --------------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "domain-is-pure-kotlin"
+area = "layering"
+severity = "warn"
+matcher = "pattern"
+description = "domain/ is pure Kotlin (JVM unit tests, shared rules with iOS): no android.* / androidx.* imports."
+doc = "docs/architecture.md"
+hint = "Keep the rule in domain/ and move the Android part (Context, resources, Compose) to data/ or ui/."
+paths = ["app/src/main/java/com/arcu/attnd/domain/**/*.kt"]
+pattern = '^import\s+((?:android|androidx)\.[\w.]+)'
+message = "imports {value}"
+
+[[rule]]
+id = "ui-not-api"
+area = "layering"
+severity = "warn"
+matcher = "pattern"
+description = "ui/ doesn't use the API layer (data/api) directly: screens get state from the view model and EventRepository."
+doc = "docs/architecture.md"
+hint = "Expose what the screen needs through EventRepository / EventViewModel (domain models, not DTOs or AttndApi)."
+paths = ["app/src/main/java/com/arcu/attnd/ui/**/*.kt"]
+pattern = '^import\s+(com\.arcu\.attnd\.data\.api\.[\w.]+)'
+message = "imports {value}"
+
+[[rule]]
+id = "http-in-api-layer"
+area = "layering"
+severity = "warn"
+matcher = "pattern"
+description = "HttpURLConnection / openConnection only in the API layer (data/api and its HTTP client data/net)."
+doc = "docs/api-and-push.md"
+hint = "Go through HttpClient (data/net) or AttndApi; they set timeouts, headers, the request id and logging."
+paths = ["app/src/main/java/**/*.kt"]
+exclude = ["app/src/main/java/com/arcu/attnd/data/api/**", "app/src/main/java/com/arcu/attnd/data/net/**"]
+pattern = '\bHttpURLConnection\b|\.openConnection\s*\('
+code_only = true
+once_per_file = true
+message = "{match} outside data/api and data/net"
+
+# --- conventions -----------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "no-silent-catch"
+area = "conventions"
+severity = "warn"
+matcher = "silent_catch"
+description = "Every catch logs (AppLog), rethrows, catches CancellationException, says where it is logged (`Logged by / below / in …`) or says `// Not logged: <why>` (was LogLintTest.noSilentCatchBlocks)."
+doc = "docs/logging.md"
+hint = "AppLog.warning/error(LogEvent.…, …, error = e), rethrow, or `// Not logged: <why>` in the block."
+paths = ["app/src/main/java/**/*.kt"]
+exclude = ["**/domain/LogCatalogue.kt"]
+clause_ok = 'CancellationException'
+markers = ['Not logged:', 'Logged (?:below|by|in) ']
+
+[[rule]]
+id = "log-through-applog"
+area = "conventions"
+severity = "warn"
+matcher = "pattern"
+description = "Logging goes through AppLog with a catalogue event: no android.util.Log, println or printStackTrace."
+doc = "docs/logging.md"
+hint = "AppLog.<level>(LogEvent.…, \"…\", fields) (add the event in attnd-web's catalogue if it is new)."
+paths = ["app/src/main/java/**/*.kt"]
+pattern = '(?<![\w.])(?:Log\.(?:v|d|i|w|e|wtf)\s*\(|println\s*\(|print\s*\(|System\.(?:out|err)\b|\w+\.printStackTrace\s*\(\s*\))'
+code_only = true
+[rule.allow]
+"app/src/main/java/com/arcu/attnd/data/log/AndroidLogSink.kt" = "AppLog's sink to logcat"
+
+[[rule]]
+id = "event-time-zone"
+area = "conventions"
+severity = "warn"
+matcher = "pattern"
+description = "Times are shown in the event's time zone, never the device's: no ZoneId.systemDefault() / TimeZone.getDefault() outside the allow-list."
+doc = "docs/features/screens.md"
+hint = "Use the event's zone (EventTime / the bundle's timezone); if the device's zone is really meant, allow-list the file with why."
+paths = ["app/src/main/java/**/*.kt"]
+pattern = '\bZoneId\.systemDefault\s*\(\)|\bTimeZone\.getDefault\s*\(\)|\bClock\.systemDefaultZone\s*\(\)'
+code_only = true
+
+[[rule]]
+id = "no-size-qualifiers"
+area = "conventions"
+severity = "warn"
+matcher = "file_paths"
+description = "No size or orientation resource qualifiers (values-sw600dp, layout-land, -w840dp, -large…): fold / unfold is a resize, layouts adapt in code."
+doc = "docs/features/foldables.md"
+hint = "Decide in Compose from the window size / posture (FoldRules), not from a resource folder."
+paths = ["app/src/**/res/**"]
+pattern = '/res/[a-z]+(?:-[a-zA-Z0-9+]+)*-(?:sw\d+dp|w\d+dp|h\d+dp|land|port|small|normal|large|xlarge|long|notlong)(?:-|/)'
+once_per_dir = true
+message = "resource folder {dir}"
+
+# --- data / api ------------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "dto-fields-defaulted"
+area = "api"
+severity = "warn"
+matcher = "pattern"
+description = "Every field of a @Serializable DTO in data/api is nullable or has a default, so a missing key never fails the bundle."
+doc = "docs/api-and-push.md"
+hint = "Declare it `val x: T? = null` (or with a default) and apply the documented default in ApiMapper."
+paths = ["app/src/main/java/com/arcu/attnd/data/api/**/*.kt"]
+file_unless = '\A(?![\s\S]*@Serializable)'
+pattern = '^[ \t]*(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+)*(?:override[ \t]+)?va[lr][ \t]+(\w+)[ \t]*:[^=\n]*$'
+code_only = true
+message = "field `{value}` has no default: {match}"
+
+[[rule]]
+id = "json-ignores-unknown-keys"
+area = "api"
+severity = "warn"
+matcher = "pattern"
+description = "Every Json { } configuration that reads server or stored JSON sets ignoreUnknownKeys = true."
+doc = "docs/api-and-push.md"
+hint = "Use ApiJson (data/api/ApiDtos.kt), or set ignoreUnknownKeys = true in the builder."
+paths = ["app/src/main/java/**/*.kt"]
+pattern = '\bJson\s*(?:\([^)]*\))?\s*\{[^}]*\}'
+unless = 'ignoreUnknownKeys\s*=\s*true'
+code_only = true
+message = "a Json configuration without ignoreUnknownKeys"
+
+# --- components: one renderer ----------------------------------------------------------------------------------------
+
+[[rule]]
+id = "one-renderer"
+area = "components"
+severity = "warn"
+matcher = "pattern"
+description = "Screen sections and assistant blocks are drawn by the one renderer (ComponentView / ScreenComponentView in ui/components/ComponentView.kt, AssistantBlockView in ui/assistant/AssistantBlocksUi.kt): no other composable dispatches on section or block types."
+doc = "../Attnd-Web/docs/shared/screens.md#5-the-one-renderer-and-the-screens-drawn-from-layouts"
+hint = "Draw the section with ScreenComponentView(component) / ComponentView; add a new type's drawing there, once."
+paths = ["app/src/main/java/com/arcu/attnd/ui/**/*.kt"]
+pattern = '\bwhen\s*\(\s*(?:section|component)\.type\s*\)|\bis\s+AssistantBlock\.\w+\s*->'
+code_only = true
+once_per_file = true
+message = "dispatches on types itself: {match}"
+[rule.allow]
+"app/src/main/java/com/arcu/attnd/ui/components/ComponentView.kt" = "ComponentView / ScreenComponentView: the renderer"
+"app/src/main/java/com/arcu/attnd/ui/assistant/AssistantBlocksUi.kt" = "AssistantBlockView: the renderer's chat blocks"
+
+# --- docs ------------------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "docs-check"
+area = "conventions"
+severity = "warn"
+matcher = "docs_check"
+description = "scripts/docs/check.py passes: front matter, owners, links, docs/files.md lists every Kotlin file."
+doc = "docs/README.md"
+hint = "python3 scripts/docs/check.py --write, then fix what it reports (a new file goes into docs/files.md)."
+trigger = ["**"]
