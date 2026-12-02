@@ -33,7 +33,7 @@ data class FollowDay(
     val items: List<ScheduleItem>,
     /** The event's own start when it falls on this day ("gates open"). */
     val gatesOpen: Instant?,
-    /** When the Live Update should appear: 2 h before the first followed entry or the gates. */
+    /** When the Live Update should appear: 3 h before the first followed entry or the gates. */
     val startAt: Instant,
     /** When the last followed entry ends. */
     val endAt: Instant,
@@ -60,7 +60,7 @@ sealed interface LiveDecision {
 
     data object StartNow : LiveDecision
 
-    /** Starts at this instant (Android: a wake-up then; the foreground posts at once anyway). */
+    /** Starts at this instant (Android: a wake-up then; nothing posts before it, in the foreground too). */
     data class Schedule(val at: Instant) : LiveDecision
 }
 
@@ -184,7 +184,7 @@ data class PlannedReminder(
 object LiveFollow {
 
     /** The Live Update appears this long before the day's first followed entry or the gates. */
-    val LEAD: Duration = Duration.ofHours(2)
+    val LEAD: Duration = Duration.ofHours(3)
 
     /** iOS starts scheduled activities only this far ahead. */
     val MAX_SCHEDULE_AHEAD: Duration = Duration.ofHours(36)
@@ -296,13 +296,24 @@ object LiveFollow {
     fun followDay(inputs: FollowInputs, eventStart: Instant?, now: Instant, zone: ZoneId): FollowDay? =
         followDay(inputs.schedule, inputs.hearted, inputs.places, eventStart, now, zone)
 
-    /** [forced]: the user asked to follow now, so the 2 h lead doesn't apply when the day is today. */
+    /** [forced]: the user asked to follow now, so the 3 h lead doesn't apply when the day is today (never a day ahead). */
     fun decision(day: FollowDay?, now: Instant, zone: ZoneId, forced: Boolean = false): LiveDecision {
         if (day == null || !now.isBefore(day.endAt)) return LiveDecision.Nothing
         val isToday = day.date == now.atZone(zone).toLocalDate()
         if (!now.isBefore(day.startAt) || (forced && isToday)) return LiveDecision.StartNow
         if (Duration.between(now, day.startAt) > MAX_SCHEDULE_AHEAD) return LiveDecision.Nothing
         return LiveDecision.Schedule(day.startAt)
+    }
+
+    /**
+     * Whether the followed [day]'s Live Update is up: from its [FollowDay.startAt] on ([LiveDecision.StartNow]),
+     * whether the app is in the foreground or not (nothing posts before it); one already [showing] stays up on
+     * its own day (the start moved later after it posted); the store [screenshot] always.
+     */
+    fun showsDay(day: FollowDay?, decision: LiveDecision, now: Instant, zone: ZoneId, showing: Boolean, screenshot: Boolean = false): Boolean {
+        if (day == null || !now.isBefore(day.endAt)) return false
+        val isToday = day.date == now.atZone(zone).toLocalDate()
+        return screenshot || decision == LiveDecision.StartNow || (showing && isToday)
     }
 
     // ── Content ─────────────────────────────────────────────────────────────

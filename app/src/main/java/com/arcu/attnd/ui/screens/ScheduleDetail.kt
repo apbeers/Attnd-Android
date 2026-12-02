@@ -53,10 +53,12 @@ import com.arcu.attnd.domain.ScreenFacts
 import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.Tags
 import com.arcu.attnd.ui.assistant.AssistantIntents
+import com.arcu.attnd.ui.components.CountdownClock
 import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.HeartButton
 import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.WalkTime
+import com.arcu.attnd.ui.components.rememberCountdownSeconds
 import com.arcu.attnd.ui.components.rememberNow
 import com.arcu.attnd.ui.components.rememberSections
 import com.arcu.attnd.ui.sections.FactsSection
@@ -198,18 +200,18 @@ private fun PlaceLink(bundle: EventBundle, item: ScheduleItem, onLocationClick: 
     }
 }
 
-/** Until the item starts: "in 12 min" ticking, with the start in the event's zone. */
+/** Until the item starts: "Starts in 2:14:05" ([CountdownClock]: "3d 4h 12m", "45 days"), with the start in the event's zone. */
 @Composable
 private fun ItemCountdown(bundle: EventBundle, item: ScheduleItem, title: String?) {
-    val now = rememberNow(1_000L)
     val zone = bundle.event.zone
-    val start = item.startTime?.toInstant()?.takeIf { it.isAfter(now) } ?: return
+    val start = item.startTime?.toInstant() ?: return
+    if (rememberCountdownSeconds(start) <= 0) return
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Padded.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Filled.Timer, contentDescription = null)
             Column {
-                Text(title ?: "Starts", style = MaterialTheme.typography.labelMedium)
-                Text(RelativeTime.relativeStart(start, item.endTime?.toInstant(), now, zone), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(title ?: "Starts in", style = MaterialTheme.typography.labelMedium)
+                CountdownClock(start, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
                 Text(EventTime.formatDayTime(item.startTime, zone), style = MaterialTheme.typography.bodyMedium)
             }
         }

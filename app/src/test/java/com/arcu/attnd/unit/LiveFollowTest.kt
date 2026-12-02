@@ -88,7 +88,8 @@ class LiveFollowTest {
         assertEquals(listOf(1, 2, 3, 4, 5), today.items.map { it.id })
         assertEquals(d("2026-11-14T00:00:00-06:00"), today.dayStart)
         assertEquals(eventStart, today.gatesOpen)
-        assertEquals(d("2026-11-14T06:00:00-06:00"), today.startAt)
+        // 3 h before the first item (8:00).
+        assertEquals(d("2026-11-14T05:00:00-06:00"), today.startAt)
         // The last item has no end: start + 1 h.
         assertEquals(d("2026-11-14T21:30:00-06:00"), today.endAt)
     }
@@ -99,7 +100,7 @@ class LiveFollowTest {
         assertTrue(hearted.followsHearts)
         assertEquals(listOf(2), hearted.items.map { it.id })
         // The gates (9:00) open before the hearted item (13:30).
-        assertEquals(d("2026-11-14T07:00:00-06:00"), hearted.startAt)
+        assertEquals(d("2026-11-14T06:00:00-06:00"), hearted.startAt)
         // Once the hearted item is over, the rest of today's schedule.
         assertFalse(day(hearted = setOf(2, 6), at = d("2026-11-14T15:30:00-06:00"))!!.followsHearts)
         // Hearts only on another day: today follows the schedule.
@@ -112,7 +113,7 @@ class LiveFollowTest {
         assertEquals(d("2026-11-15T00:00:00-06:00"), tomorrow.dayStart)
         assertEquals(listOf(6), tomorrow.items.map { it.id })
         assertNull(tomorrow.gatesOpen)
-        assertEquals(d("2026-11-15T08:00:00-06:00"), tomorrow.startAt)
+        assertEquals(d("2026-11-15T07:00:00-06:00"), tomorrow.startAt)
         assertNull(day(at = d("2026-11-15T12:00:00-06:00")))
     }
 
@@ -130,17 +131,46 @@ class LiveFollowTest {
     fun decision() {
         assertEquals(LiveDecision.StartNow, LiveFollow.decision(day(), now, chicago))
         val dayBefore = d("2026-11-13T12:00:00-06:00")
-        assertEquals(LiveDecision.Schedule(d("2026-11-14T06:00:00-06:00")), LiveFollow.decision(day(at = dayBefore), dayBefore, chicago))
+        // Nothing starts before startAt, in the foreground too: a day ahead it is scheduled.
+        assertEquals(LiveDecision.Schedule(d("2026-11-14T05:00:00-06:00")), LiveFollow.decision(day(at = dayBefore), dayBefore, chicago))
+        // "Start now" a day ahead doesn't start it either.
+        assertEquals(LiveDecision.Schedule(d("2026-11-14T05:00:00-06:00")), LiveFollow.decision(day(at = dayBefore), dayBefore, chicago, forced = true))
+        // 3 h 1 min before the first item (8:00): not yet; exactly 3 h before: starts.
+        val justBefore = d("2026-11-14T04:59:00-06:00")
+        assertEquals(LiveDecision.Schedule(d("2026-11-14T05:00:00-06:00")), LiveFollow.decision(day(at = justBefore), justBefore, chicago))
+        val threeHoursBefore = d("2026-11-14T05:00:00-06:00")
+        assertEquals(LiveDecision.StartNow, LiveFollow.decision(day(at = threeHoursBefore), threeHoursBefore, chicago))
         // More than 36 h ahead: nothing yet (Android still wakes at the day's start).
         val twoDaysBefore = d("2026-11-12T12:00:00-06:00")
         assertEquals(LiveDecision.Nothing, LiveFollow.decision(day(at = twoDaysBefore), twoDaysBefore, chicago))
-        // Forced skips the 2 h lead today only.
+        // Forced skips the 3 h lead today only.
         val early = d("2026-11-14T04:00:00-06:00")
-        assertEquals(LiveDecision.Schedule(d("2026-11-14T06:00:00-06:00")), LiveFollow.decision(day(at = early), early, chicago))
+        assertEquals(LiveDecision.Schedule(d("2026-11-14T05:00:00-06:00")), LiveFollow.decision(day(at = early), early, chicago))
         assertEquals(LiveDecision.StartNow, LiveFollow.decision(day(at = early), early, chicago, forced = true))
         val night = d("2026-11-14T22:00:00-06:00")
-        assertEquals(LiveDecision.Schedule(d("2026-11-15T08:00:00-06:00")), LiveFollow.decision(day(at = night), night, chicago, forced = true))
+        assertEquals(LiveDecision.Schedule(d("2026-11-15T07:00:00-06:00")), LiveFollow.decision(day(at = night), night, chicago, forced = true))
         assertEquals(LiveDecision.Nothing, LiveFollow.decision(null, now, chicago))
+    }
+
+    /** Android only: the controller posts the day from [LiveFollow.showsDay] (no foreground exception). */
+    @Test
+    fun showsDay() {
+        // A day ahead (the app open, nothing posted yet): not shown.
+        val dayBefore = d("2026-11-13T12:00:00-06:00")
+        val ahead = day(at = dayBefore)
+        assertFalse(LiveFollow.showsDay(ahead, LiveFollow.decision(ahead, dayBefore, chicago), dayBefore, chicago, showing = false))
+        // A notification already up (an urgent one) doesn't pull the next day in early.
+        assertFalse(LiveFollow.showsDay(ahead, LiveFollow.decision(ahead, dayBefore, chicago), dayBefore, chicago, showing = true))
+        // The store screenshot always.
+        assertTrue(LiveFollow.showsDay(ahead, LiveFollow.decision(ahead, dayBefore, chicago), dayBefore, chicago, showing = false, screenshot = true))
+        // 3 h 1 min before: not yet; exactly 3 h before: shown.
+        val justBefore = d("2026-11-14T04:59:00-06:00")
+        assertFalse(LiveFollow.showsDay(day(at = justBefore), LiveFollow.decision(day(at = justBefore), justBefore, chicago), justBefore, chicago, showing = false))
+        val threeHoursBefore = d("2026-11-14T05:00:00-06:00")
+        assertTrue(LiveFollow.showsDay(day(at = threeHoursBefore), LiveDecision.StartNow, threeHoursBefore, chicago, showing = false))
+        // Already up on its own day (the start moved later): stays.
+        assertTrue(LiveFollow.showsDay(day(at = justBefore), LiveFollow.decision(day(at = justBefore), justBefore, chicago), justBefore, chicago, showing = true))
+        assertFalse(LiveFollow.showsDay(null, LiveDecision.Nothing, now, chicago, showing = true))
     }
 
     // ── Content ─────────────────────────────────────────────────────────────

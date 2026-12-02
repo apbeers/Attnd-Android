@@ -44,16 +44,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.arcu.attnd.domain.AppLog
+import com.arcu.attnd.domain.CountdownText
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.MyScheduleText
 import com.arcu.attnd.domain.Redact
 import kotlinx.coroutines.delay
+import java.time.Duration
 import java.time.Instant
 
 /** The current time, re-emitted every [intervalMs] so countdowns and "now/next" stay live. */
@@ -66,6 +72,32 @@ fun rememberNow(intervalMs: Long = 30_000L): Instant {
         }
     }
     return now
+}
+
+/**
+ * The seconds left until [target], rounded up ([CountdownText.seconds]), re-emitted only when the countdown's text
+ * changes ([CountdownText.nextTick]: each second under a day, each minute up to 7 days, each day after).
+ */
+@Composable
+fun rememberCountdownSeconds(target: Instant): Long {
+    val seconds by produceState(CountdownText.seconds(Instant.now(), target), target) {
+        while (true) {
+            val now = Instant.now()
+            value = CountdownText.seconds(now, target)
+            val next = CountdownText.nextTick(now, target) ?: break
+            delay(Duration.between(now, next).toMillis().coerceAtLeast(1))
+        }
+    }
+    return seconds
+}
+
+/** A countdown to [target] ([CountdownText]: "2:14:05", "3d 4h 12m", "45 days"), units spelled out for TalkBack; nothing once reached. */
+@Composable
+fun CountdownClock(target: Instant, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val seconds = rememberCountdownSeconds(target)
+    val text = CountdownText.format(seconds) ?: return
+    val spoken = CountdownText.accessibilityLabel(seconds) ?: text
+    Text(text, style = style.copy(fontFeatureSettings = "tnum"), color = color, modifier = modifier.semantics { contentDescription = spoken })
 }
 
 /**

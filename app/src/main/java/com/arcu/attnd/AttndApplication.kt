@@ -229,7 +229,7 @@ class AppGraph(context: Context, val prefs: DevicePrefs, logStore: LogStore, val
     val inAppBanners = MutableSharedFlow<InAppBanner>(extraBufferCapacity = 4)
 
     /** The device-driven Live Update and reminders (shared spec §8). */
-    val liveUpdates = LiveUpdateController(appContext, repository, hearts, plans, schedule, appScope, perf, foreground = { logSink.isForeground })
+    val liveUpdates = LiveUpdateController(appContext, repository, hearts, plans, schedule, appScope, perf)
 
     init {
         api.diagSession = { diagnostics.diagCode }

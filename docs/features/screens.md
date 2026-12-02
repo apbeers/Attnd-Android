@@ -9,6 +9,7 @@ owns:
   - "app/src/main/java/com/arcu/attnd/domain/Theme.kt"
   - "app/src/main/java/com/arcu/attnd/domain/TabLayout.kt"
   - "app/src/main/java/com/arcu/attnd/domain/Banners.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/CountdownText.kt"
   - "app/src/main/java/com/arcu/attnd/domain/ScheduleGrouping.kt"
   - "app/src/main/java/com/arcu/attnd/domain/LocationGrouping.kt"
   - "app/src/main/java/com/arcu/attnd/domain/PermissionRules.kt"
@@ -79,6 +80,12 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   (`PlanStore.dismissedUrgent`, iOS `dismissedUrgentIds`) hides it on Home, in the urgent banner and in the Live
   Update's urgent mode, and the newest-update banner leaves it too; Undo brings all of them back. The header line is `HomeHeaderText`.
   While the Home layout places `update_banner`, `AttndApp` leaves out the fixed banner above Home.
+- **Countdowns** (shared screens §5, `domain/CountdownText.kt`, tests `CountdownTextTest`, iOS's cases): Home's
+  `countdown` ("Starts in"), the item detail's `countdown` and the chat's `countdown` card (`Countdown` in
+  `AssistantBlocksUi.kt`, both "Starts in" + the clock, as iOS's `Countdown(item:)`) and the tabletop glance's Next
+  draw "2:14:05" under a day, "3d 4h 12m" to 7 days, "45 days" after, with the units spelled out for TalkBack
+  (`CountdownClock` / `rememberCountdownSeconds` in `ui/components/Common.kt`, recomposing only when the text
+  changes: `CountdownText.nextTick`). The Live Update keeps the notification's own chronometer.
 - **Place detail** (`LocationDetail.kt`): header with the photo + credit, category, name + heart, address, distance,
   now / next, tags, Show on map; `walk_map` = the small lite map with the route / dashed estimate and Directions
   within walking range (`PlaceWalkMap`), else the Directions button; about (`AboutText.merged`), hours, good to know,

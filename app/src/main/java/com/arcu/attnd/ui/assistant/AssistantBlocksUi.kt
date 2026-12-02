@@ -112,6 +112,7 @@ import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.SearchResult
 import com.arcu.attnd.domain.Tab
 import com.arcu.attnd.domain.Walking
+import com.arcu.attnd.ui.components.CountdownClock
 import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.HeartButton
 import com.arcu.attnd.ui.components.LiveDot
@@ -553,18 +554,23 @@ private fun TimelineRow(item: ScheduleItem, zone: java.time.ZoneId, now: Instant
     }
 }
 
-/** Counts down to an item's start ("in 12 min", ticking). */
+/** Counts down to an item's start ([CountdownClock]: "2:14:05", "3d 4h 12m", "45 days"); its relative start once it began. */
 @Composable
 fun Countdown(item: ScheduleItem, modifier: Modifier = Modifier) {
     val actions = LocalBlockActions.current ?: return
-    val now = rememberNow(1_000L)
+    val now = rememberNow()
     val zone = actions.bundle.event.zone
     val start = item.startTime?.toInstant() ?: return
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Filled.Timer, contentDescription = null)
             Column {
-                Text(RelativeTime.relativeStart(start, item.endTime?.toInstant(), now, zone), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (start.isAfter(now)) {
+                    Text("Starts in", style = MaterialTheme.typography.labelMedium)
+                    CountdownClock(start, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                } else {
+                    Text(RelativeTime.relativeStart(start, item.endTime?.toInstant(), now, zone), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
                 Text("${item.name} · ${EventTime.formatDayTime(item.startTime, zone)}", style = MaterialTheme.typography.bodyMedium)
             }
         }

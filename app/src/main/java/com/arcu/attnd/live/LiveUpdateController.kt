@@ -18,7 +18,6 @@ import com.arcu.attnd.domain.GeoPoint
 import com.arcu.attnd.domain.LiveAssist
 import com.arcu.attnd.domain.LiveFollow
 import com.arcu.attnd.domain.LiveContent
-import com.arcu.attnd.domain.LiveDecision
 import com.arcu.attnd.domain.LiveState
 import com.arcu.attnd.domain.Plan
 import com.arcu.attnd.domain.Planner
@@ -53,8 +52,8 @@ import java.time.Instant
  * change (AppGraph), on each alarm, on a `content_updated` push (the bundle changes), on boot, on the
  * notification actions.
  *
- * In the foreground the Live Update posts at once, even when the day is ahead (iOS batch 7, "starts on
- * join"); in the background it appears 2 h before the day's first entry and keeps updating once up.
+ * The Live Update appears 3 h before the day's first entry (or the gates), never earlier, in the foreground
+ * too ([LiveFollow.showsDay]), and keeps updating once up.
  * The Live Update only while "Follow on Lock Screen" is on for the joined event ([PlanStore.follows], on by default),
  * reminders while they are on ([PlanStore.reminders], default: the same); never in screenshot mode
  * ([suspended]), except the Live Update shot ([screenshot]). It follows My schedule (one list, Nov 22, 2026: no separate plan); with the user's
@@ -68,8 +67,6 @@ class LiveUpdateController(
     private val mySchedules: ScheduleController,
     private val scope: CoroutineScope,
     private val perf: PerfRecorder? = null,
-    /** Whether an activity of the app is started (the Live Update then posts at once, iOS "starts on join"). */
-    private val foreground: () -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
 
@@ -167,9 +164,8 @@ class LiveUpdateController(
             ?.takeIf { follows && !shot }
         val showing = LiveNotifications.isShowing(appContext)
         val decision = LiveFollow.decision(day, now, zone)
-        // Starts on join (iOS batch 7): in the foreground it posts at once, even for a day ahead; in the
-        // background it starts 2 h before the day's first entry and keeps updating once up.
-        val dayShown = day != null && now.isBefore(day.endAt) && (decision == LiveDecision.StartNow || foreground() || showing)
+        // From 3 h before the day's first entry on, never earlier (in the foreground too); kept once up.
+        val dayShown = LiveFollow.showsDay(day, decision, now, zone, showing, screenshot = shot)
         val shownDay = if (dayShown) day else summaryDay?.takeIf { showing }
         val late = if (shownDay?.followsHearts == true && plan != null && !plan.isEmpty) LiveAssist.runningLate(plan, bundle, now, user, skipped) else null
         val state = when {

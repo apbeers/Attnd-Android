@@ -78,6 +78,7 @@ app/
       PerfMetrics.kt              #   API-014 perf_* names and bucket labels
       FoldRules.kt                #   Foldables: FoldRules (primary panes), FoldPosture, FoldRect
       FoldFeatures.kt             #   Foldables: UndoToastPane, TabletopGlance (phase 10b adds the iOS Duo features)
+      CountdownText.kt            #   Countdown text ("2:14:05", "3d 4h 12m", "45 days"), spoken label, nextTick (shared screens §5)
     data/
       net/HttpClient.kt           #   HttpURLConnection client (no caching, so 304s reach us)
       api/AttndApi.kt             #   v2 endpoints; 401 → re-attest → retry once; ETag/If-None-Match
@@ -161,7 +162,7 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `ui/assistant/MiniMap.kt` | The lite-mode mini map with numbered stops and legs; `QrImage` |
 | `ui/assistant/PlanChat.kt` | Ask Attnd's chat (bubbles, working / done lines, components, proposal and Undo cards, composer, Your Day) |
 | `ui/components/Banners.kt` | The pills and banners on screen, `SwipeUpToDismiss`, Reduce Motion |
-| `ui/components/Common.kt` | Shared small pieces (`rememberNow`, chips, …) |
+| `ui/components/Common.kt` | Shared small pieces (`rememberNow`, `rememberCountdownSeconds` / `CountdownClock`, chips, …) |
 | `ui/components/FoldAwareBox.kt` | The window's hinges in a container's own coordinates (`FoldPosture`) |
 | `ui/components/ListDetail.kt` | List / detail on `NavigableListDetailPaneScaffold`, keyed by id (`IdListDetail`) |
 | `ui/components/MyScheduleHeart.kt` | My schedule's heart and its menu |

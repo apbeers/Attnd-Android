@@ -6,6 +6,7 @@ paths:
   - "app/src/main/java/com/arcu/attnd/domain/Theme.kt"
   - "app/src/main/java/com/arcu/attnd/domain/TabLayout.kt"
   - "app/src/main/java/com/arcu/attnd/domain/Banners.kt"
+  - "app/src/main/java/com/arcu/attnd/domain/CountdownText.kt"
   - "app/src/main/java/com/arcu/attnd/domain/ScheduleGrouping.kt"
   - "app/src/main/java/com/arcu/attnd/domain/LocationGrouping.kt"
   - "app/src/main/java/com/arcu/attnd/domain/PermissionRules.kt"

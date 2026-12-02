@@ -64,7 +64,8 @@ ignores it on large screens anyway).
   alone) and whose supporting pane is the trailing list. The top section is kept by key (`rememberSaveable`
   `topSection`, `LazyListState.scrollToItem` in the first column).
 - **Tabletop glance** (`TabletopGlance.of`, `countdown` in `domain/FoldFeatures.kt`): the event, the clock, urgent in
-  solid red, Now with progress, Next with the live countdown ticking every second.
+  solid red, Now with progress, Next with the live countdown (`CountdownText`: "12:05", "1:05:09", "3d 4h 12m";
+  `rememberCountdownSeconds`, so it redraws each second under a day).
 - **Undo toast** (`PaneSnackbarHost`): the Scaffold's snackbars stay in one pane (`UndoToastPane.span`); the tap is
   where the last pointer went down anywhere in the window (`TouchTracker` via `trackTouches`, initial pass, not
   consumed); a 700 dp+ window without a hinge splits in the middle (`DetailColumns.MIN_WIDTH`); above the FAB.
