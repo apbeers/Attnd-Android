@@ -184,6 +184,9 @@ class EventRepository(
     }
 
     val deviceId: String get() = prefs.deviceId
+
+    /** The API version this build speaks (Options → About & support), so the UI never reaches into data/api. */
+    val apiVersion: Int get() = AttndApi.API_VERSION
     val currentEventId: Int? get() = prefs.eventId
 
     /** Loads the persisted bundle for the joined event, if any. Safe to call more than once. */

@@ -82,6 +82,21 @@ import com.arcu.attnd.ui.sections.PerformersSection
 import com.arcu.attnd.ui.sections.SectionCard
 import com.arcu.attnd.ui.sections.SectionTitle
 import com.arcu.attnd.ui.sections.TextSection
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.ListItem
+import com.arcu.attnd.domain.ContextFacts
+import com.arcu.attnd.domain.EventLocation
+import com.arcu.attnd.domain.LayoutScreen
+import com.arcu.attnd.domain.ScheduleItem
+import com.arcu.attnd.ui.screens.AtThisLocation
+import com.arcu.attnd.ui.screens.DirectionsButton
+import com.arcu.attnd.ui.screens.ItemCountdown
+import com.arcu.attnd.ui.screens.ItemHeader
+import com.arcu.attnd.ui.screens.NowNextLine
+import com.arcu.attnd.ui.screens.PlaceHeader
+import com.arcu.attnd.ui.screens.PlaceLink
+import com.arcu.attnd.ui.screens.PlaceWalkCard
+import com.arcu.attnd.ui.sections.FactsSection
 import kotlinx.coroutines.launch
 import java.time.Instant
 import kotlin.math.abs
@@ -92,8 +107,10 @@ import kotlin.math.roundToInt
  * (`domain/Component.kt`) — Home's sections, the same components in chat answers, and the chat's own
  * blocks — drawn by [ComponentView]. Screen components are drawn in the Home tab's style (the iOS
  * reference) and reuse the assistant's cards (`AssistantBlocksUi.kt`, through [LocalBlockActions]);
- * chat blocks go to [AssistantBlockView]. The detail screens draw their own sections (they have more
- * room); see `LocationDetail.kt`, `ScheduleDetail.kt`, `EventInfoScreen.kt`.
+ * chat blocks go to [AssistantBlockView]. The detail screens (`LocationDetail.kt`, `ScheduleDetail.kt`,
+ * `EventInfoScreen.kt`) hand their sections here too, with their screen ([Component.screen]) and subject
+ * ([DetailHost]): where a type looks different there (List-style sections with more room), the branch says so and
+ * calls the screen's own part (`ItemHeader`, `PlaceHeader`…).
  */
 
 /** What screen components need beyond [LocalBlockActions] (Home provides it; chat answers may not). */
@@ -136,23 +153,62 @@ fun ComponentView(component: Component, modifier: Modifier = Modifier, index: In
     }
 }
 
-/** A screen component (Home's sections, and the same components in chat answers), in the Home tab's style. */
+/**
+ * What a detail screen hands the renderer with its sections (iOS `ScreenSubject`): the bundle, its subject (the item
+ * or the place; none on the event's info page and Options' event rows) and its taps. Home and chat answers have none
+ * (they read [LocalBlockActions] and [LocalComponentHost]).
+ */
+@Immutable
+class DetailHost(
+    val bundle: EventBundle,
+    val item: ScheduleItem? = null,
+    val place: EventLocation? = null,
+    /** A place (the item's place, an amenity's place). */
+    val onLocation: (Int) -> Unit = {},
+    /** An item (what's on at the place). */
+    val onScheduleItem: (Int) -> Unit = {},
+    /** Options' "About this event". */
+    val onEventInfo: () -> Unit = {},
+)
+
+/**
+ * A screen component: Home's sections and the same components in chat answers (in the Home tab's style), and the
+ * sections of the screens that draw a type their own way ([Component.screen]: the item and place details, the
+ * event's info page, Options' event rows; their subject and taps in [detail]). The one `when` over section types.
+ */
 @Composable
-fun ScreenComponentView(component: Component, modifier: Modifier = Modifier) {
-    val actions = LocalBlockActions.current ?: return
+fun ScreenComponentView(component: Component, modifier: Modifier = Modifier, detail: DetailHost? = null) {
+    val actions = LocalBlockActions.current
+    val bundle = detail?.bundle ?: actions?.bundle ?: return
     val host = LocalComponentHost.current
-    val bundle = actions.bundle
     val event = bundle.event
     val context = event.context
     val now = rememberNow()
     val title = component.title
+    val screen = component.screen
+    val item = detail?.item
+    val place = detail?.place
+    val onLocation: (Int) -> Unit = detail?.onLocation ?: { actions?.onOpen?.invoke(EntityRef(RefKind.LOCATION, it)) }
+    // The detail screens' sections keep 16 dp from the edges (their headers, place link and countdown pad themselves).
+    val padded = modifier.padding(horizontal = 16.dp)
     fun subject(kind: RefKind): Int? = component.subject?.takeIf { it.kind == kind }?.id
+    fun open(ref: EntityRef) { actions?.onOpen?.invoke(ref) }
     when (component.type) {
-        "header" -> HomeHeader(bundle, host.onOptions, modifier)
-        "urgent" -> HomeUrgent.pick(bundle.notifications, host.dismissedUrgent, now)?.let { urgent ->
-            UrgentCard(urgent, bundle, onOpen = { actions.onOpen(EntityRef(RefKind.UPDATE, urgent.id)) }, onDismiss = host.onDismissUrgent, modifier = modifier)
+        "header" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { ItemHeader(component, bundle, it, now) }
+            LayoutScreen.PLACE_DETAIL -> place?.let { PlaceHeader(component, bundle, it, now) }
+            // The about text is its own section on the info page, so the header leaves the description out.
+            LayoutScreen.EVENT_INFO -> EventInfoCard(event, modifier, showWebsite = component.shows("website"), showDescription = false)
+            LayoutScreen.OPTIONS_EVENT -> EventInfoCard(event, modifier, showWebsite = false)
+            else -> HomeHeader(bundle, host.onOptions, modifier)
         }
-        "countdown" -> EventCountdown(bundle, title, modifier)
+        "urgent" -> HomeUrgent.pick(bundle.notifications, host.dismissedUrgent, now)?.let { urgent ->
+            UrgentCard(urgent, bundle, onOpen = { open(EntityRef(RefKind.UPDATE, urgent.id)) }, onDismiss = host.onDismissUrgent, modifier = modifier)
+        }
+        "countdown" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { ItemCountdown(bundle, it, title) }
+            else -> EventCountdown(bundle, title, modifier)
+        }
         "my_schedule" -> MyScheduleUpNext(bundle, host.mySchedule, now, title, component.limit ?: 5, modifier, host.onSavedPlaces)
         "my_day" -> MyScheduleDay(bundle, host.mySchedule, now, title, modifier)
         "whats_on" -> {
@@ -171,10 +227,22 @@ fun ScreenComponentView(component: Component, modifier: Modifier = Modifier) {
             }
             SectionCard(modifier) { EntityList(ids, title ?: "Latest Updates", component.limit ?: 3) }
         }
-        "faq" -> FaqSection(context?.faq.orEmpty(), modifier, title = title, limit = component.limit ?: 3, onAll = host.onEventInfo)
+        "faq" -> when (screen) {
+            // The info page: every question unless the layout caps them.
+            LayoutScreen.EVENT_INFO -> FaqSection(context?.faq.orEmpty(), modifier, title = title, limit = component.limit)
+            else -> FaqSection(context?.faq.orEmpty(), modifier, title = title, limit = component.limit ?: 3, onAll = host.onEventInfo)
+        }
         "getting_there" -> TextSection(title ?: "Getting There", context?.gettingThere.orEmpty(), modifier)
-        "about" -> TextSection(title ?: "About", AboutText.merged(event.description, context?.about), modifier)
-        "links" -> LinksSection(context?.links.orEmpty(), title = title, modifier = modifier)
+        "about" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { TextSection(title ?: "About", AboutText.merged(it.description, it.context?.about), padded) }
+            LayoutScreen.PLACE_DETAIL -> place?.let { TextSection(title ?: "About", AboutText.merged(it.description, it.context?.about), padded) }
+            else -> TextSection(title ?: "About", AboutText.merged(event.description, context?.about), modifier)
+        }
+        "links" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { LinksSection(it.context?.links.orEmpty(), title = title, modifier = padded) }
+            LayoutScreen.PLACE_DETAIL -> place?.let { LinksSection(it.context?.links.orEmpty(), padded, website = it.website, title = title) }
+            else -> LinksSection(context?.links.orEmpty(), title = title, modifier = modifier)
+        }
         "flyer" -> if (event.flyerUrl != null) {
             Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle(title ?: "Flyer")
@@ -182,29 +250,64 @@ fun ScreenComponentView(component: Component, modifier: Modifier = Modifier) {
             }
         }
         "website" -> event.websiteUrl?.let { url ->
-            SectionCard(modifier) {
-                SectionTitle(title ?: "Website")
-                EventWebsiteButton(url)
+            when (screen) {
+                LayoutScreen.OPTIONS_EVENT -> EventWebsiteButton(url, modifier)
+                else -> SectionCard(modifier) {
+                    SectionTitle(title ?: "Website")
+                    EventWebsiteButton(url)
+                }
             }
         }
-        "menu" -> bundle.location(subject(RefKind.LOCATION))?.let { place ->
-            MenuSection(place.context?.menu.orEmpty(), modifier, title = title ?: "Menu · ${place.name}", limit = component.limit)
+        "event_info_link" -> if (screen == LayoutScreen.OPTIONS_EVENT) {
+            ListItem(
+                modifier = modifier.clickable(onClick = detail?.onEventInfo ?: host.onEventInfo ?: {}),
+                leadingContent = { Icon(Icons.Filled.Info, contentDescription = null) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                supportingContent = { Text("FAQ, getting there, amenities and more") },
+            ) { Text("About this event") }
         }
-        "hours" -> bundle.location(subject(RefKind.LOCATION))?.let { place ->
-            HoursSection(place.context?.hours.orEmpty(), modifier, title = title ?: "Hours · ${place.name}")
+        "menu" -> when (screen) {
+            LayoutScreen.PLACE_DETAIL -> place?.let { MenuSection(it.context?.menu.orEmpty(), padded, title = title, limit = component.limit) }
+            else -> bundle.location(subject(RefKind.LOCATION))?.let { menuPlace ->
+                MenuSection(menuPlace.context?.menu.orEmpty(), modifier, title = title ?: "Menu · ${menuPlace.name}", limit = component.limit)
+            }
         }
-        "performers" -> bundle.scheduleItem(subject(RefKind.SCHEDULE))?.let { item ->
-            PerformersSection(item.context?.performers.orEmpty(), modifier, title = title, bioLines = 3)
+        "hours" -> when (screen) {
+            LayoutScreen.PLACE_DETAIL -> place?.let { HoursSection(it.context?.hours.orEmpty(), padded, title = title) }
+            else -> bundle.location(subject(RefKind.LOCATION))?.let { hoursPlace ->
+                HoursSection(hoursPlace.context?.hours.orEmpty(), modifier, title = title ?: "Hours · ${hoursPlace.name}")
+            }
         }
-        "amenities" -> AmenitiesSection(
-            context?.amenities.orEmpty(), bundle, onLocation = { actions.onOpen(EntityRef(RefKind.LOCATION, it)) },
-            title = title, limit = component.limit ?: 12, modifier = modifier,
-        )
+        "performers" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { PerformersSection(it.context?.performers.orEmpty(), padded, title = title) }
+            else -> bundle.scheduleItem(subject(RefKind.SCHEDULE))?.let { performersItem ->
+                PerformersSection(performersItem.context?.performers.orEmpty(), modifier, title = title, bioLines = 3)
+            }
+        }
+        "good_to_know" -> when (screen) {
+            LayoutScreen.ITEM_DETAIL -> item?.let { FactsSection(ContextFacts.item(it.context), padded, title = title) }
+            LayoutScreen.PLACE_DETAIL -> place?.let { FactsSection(ContextFacts.place(it.context), padded, title = title) }
+            else -> Unit
+        }
+        "place_link" -> item?.let { PlaceLink(bundle, it, onLocation) }
+        "walk_map" -> place?.let { PlaceWalkCard(it, padded) }
+        "directions" -> place?.coordinate?.let { DirectionsButton(it, padded) }
+        "at_this_location" -> place?.let { AtThisLocation(component, bundle, it, now, detail.onScheduleItem) }
+        "amenities" -> when (screen) {
+            LayoutScreen.EVENT_INFO -> AmenitiesSection(context?.amenities.orEmpty(), bundle, onLocation, title = title, limit = component.limit)
+            else -> AmenitiesSection(
+                context?.amenities.orEmpty(), bundle, onLocation = { open(EntityRef(RefKind.LOCATION, it)) },
+                title = title, limit = component.limit ?: 12, modifier = modifier,
+            )
+        }
         "accessibility" -> TextSection(title ?: "Accessibility", context?.accessibility.orEmpty(), modifier)
         "policies" -> TextSection(title ?: "Policies", context?.policies.orEmpty(), modifier)
         "weather_plan" -> TextSection(title ?: "Weather Plan", context?.weatherPlan.orEmpty(), modifier)
         "now_playing" -> NowNextStrip(null, modifier)
-        "now_next" -> NowNextStrip(subject(RefKind.LOCATION), modifier)
+        "now_next" -> when (screen) {
+            LayoutScreen.PLACE_DETAIL -> place?.let { NowNextLine(bundle, it, now, padded) }
+            else -> NowNextStrip(subject(RefKind.LOCATION), modifier)
+        }
         "map" -> {
             val pins = remember(bundle) { bundle.locations.filter { it.coordinate != null }.take(12).map { it.id } }
             if (pins.isNotEmpty()) {
@@ -219,7 +322,7 @@ fun ScreenComponentView(component: Component, modifier: Modifier = Modifier) {
         "update_banner" -> host.updateBanner?.let { update ->
             val dismiss = { host.onDismissUpdate?.invoke(update.id); Unit }
             SwipeUpToDismiss(onDismiss = dismiss) {
-                UpdateBanner(update, bundle, onOpen = { actions.onOpen(EntityRef(RefKind.UPDATE, update.id)) }, onDismiss = dismiss, modifier = modifier)
+                UpdateBanner(update, bundle, onOpen = { open(EntityRef(RefKind.UPDATE, update.id)) }, onDismiss = dismiss, modifier = modifier)
             }
         }
         // `status`: the Demo / Event ended pills stay the fixed ones. `ask_about` draws nothing since

@@ -1,6 +1,7 @@
 # attnd-android's architecture rules for scripts/arch/check.py (the same engine as attnd-web's; how it works, the
 # matchers, the severities and how to add a rule: ../Attnd-Web/docs/system/architecture-checks.md → App rules).
-# Every rule starts at severity "warn" (reported, never fails CI); flip one to "error" once it is clean.
+# Every rule starts at severity "warn" (reported, never fails CI); flip one to "error" once it is clean. Since
+# 2026-12-02 every rule here is "error" (docs/decisions.md).
 # Allow-lists say why next to each entry.
 
 [repo]
@@ -14,7 +15,7 @@ annotations_per_rule = 10
 [[rule]]
 id = "approved-dependencies"
 area = "packages"
-severity = "warn"
+severity = "error"
 matcher = "dependencies"
 description = "gradle/libs.versions.toml lists only Kotlin / kotlinx, AndroidX / Jetpack and the Google first-party SDKs (no Retrofit, OkHttp, Gson, Coil…)."
 doc = "docs/stack.md"
@@ -29,7 +30,7 @@ approved = ["androidx.*", "org.jetbrains.kotlinx:*", "org.jetbrains.kotlin:*", "
 [[rule]]
 id = "no-inline-dependencies"
 area = "packages"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "Dependencies come from the version catalog, not \"group:name:version\" strings in a build script."
 doc = "docs/stack.md"
@@ -42,7 +43,7 @@ pattern = '(?:implementation|api|compileOnly|runtimeOnly|ksp|kapt|\w*[Tt]estImpl
 [[rule]]
 id = "domain-is-pure-kotlin"
 area = "layering"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "domain/ is pure Kotlin (JVM unit tests, shared rules with iOS): no android.* / androidx.* imports."
 doc = "docs/architecture.md"
@@ -54,7 +55,7 @@ message = "imports {value}"
 [[rule]]
 id = "ui-not-api"
 area = "layering"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "ui/ doesn't use the API layer (data/api) directly: screens get state from the view model and EventRepository."
 doc = "docs/architecture.md"
@@ -66,9 +67,9 @@ message = "imports {value}"
 [[rule]]
 id = "http-in-api-layer"
 area = "layering"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
-description = "HttpURLConnection / openConnection only in the API layer (data/api and its HTTP client data/net)."
+description = "HttpURLConnection / openConnection only in the data layer: the API (data/api and its HTTP client data/net) and the allow-listed image fetches; never in ui/."
 doc = "docs/api-and-push.md"
 hint = "Go through HttpClient (data/net) or AttndApi; they set timeouts, headers, the request id and logging."
 paths = ["app/src/main/java/**/*.kt"]
@@ -77,13 +78,16 @@ pattern = '\bHttpURLConnection\b|\.openConnection\s*\('
 code_only = true
 once_per_file = true
 message = "{match} outside data/api and data/net"
+[rule.allow]
+"app/src/main/java/com/arcu/attnd/data/ImageDiskCache.kt" = "public images (Cloudinary / Google), no auth, request id or API headers: the image loader's downloads, to disk (fetch) and to memory (downloadBytes)"
+"app/src/main/java/com/arcu/attnd/data/PhotoAttributionLoader.kt" = "API-031 photo authors: a public JSON next to a live Google place photo, memory only like the photo"
 
 # --- conventions -----------------------------------------------------------------------------------------------------
 
 [[rule]]
 id = "no-silent-catch"
 area = "conventions"
-severity = "warn"
+severity = "error"
 matcher = "silent_catch"
 description = "Every catch logs (AppLog), rethrows, catches CancellationException, says where it is logged (`Logged by / below / in …`) or says `// Not logged: <why>` (was LogLintTest.noSilentCatchBlocks)."
 doc = "docs/logging.md"
@@ -96,7 +100,7 @@ markers = ['Not logged:', 'Logged (?:below|by|in) ']
 [[rule]]
 id = "log-through-applog"
 area = "conventions"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "Logging goes through AppLog with a catalogue event: no android.util.Log, println or printStackTrace."
 doc = "docs/logging.md"
@@ -106,11 +110,12 @@ pattern = '(?<![\w.])(?:Log\.(?:v|d|i|w|e|wtf)\s*\(|println\s*\(|print\s*\(|Syst
 code_only = true
 [rule.allow]
 "app/src/main/java/com/arcu/attnd/data/log/AndroidLogSink.kt" = "AppLog's sink to logcat"
+"app/src/main/java/com/arcu/attnd/AttndApplication.kt" = "debug / dev builds only: AppLog.onMissingFields flags a record missing its event's required fields in logcat (through AppLog it would recurse into the check)"
 
 [[rule]]
 id = "event-time-zone"
 area = "conventions"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "Times are shown in the event's time zone, never the device's: no ZoneId.systemDefault() / TimeZone.getDefault() outside the allow-list."
 doc = "docs/features/screens.md"
@@ -118,11 +123,17 @@ hint = "Use the event's zone (EventTime / the bundle's timezone); if the device'
 paths = ["app/src/main/java/**/*.kt"]
 pattern = '\bZoneId\.systemDefault\s*\(\)|\bTimeZone\.getDefault\s*\(\)|\bClock\.systemDefaultZone\s*\(\)'
 code_only = true
+[rule.allow]
+"app/src/main/java/com/arcu/attnd/domain/EventTime.kt" = "zoneOf's fallback when the bundle's timezone is missing or not an IANA name (lenient decoding); every event time goes through the event's zone"
+"app/src/main/java/com/arcu/attnd/ui/EventViewModel.kt" = "the offline notice's \"last updated 2:14 PM\" is the device's own sync time, in the device's zone (docs/api-and-push.md)"
+"app/src/main/java/com/arcu/attnd/ui/screens/OptionsScreen.kt" = "About & support's last refresh is the device's sync time, in the device's zone (docs/architecture.md); not an event time"
+"app/src/main/java/com/arcu/attnd/ui/screens/LogViewerScreen.kt" = "the diagnostics log viewer shows record times in the device's zone, like logcat"
+"app/src/main/java/com/arcu/attnd/ui/screens/ScheduleScreen.kt" = "compares the event's zone with the device's to show \"Times shown in …\" only when they differ"
 
 [[rule]]
 id = "no-size-qualifiers"
 area = "conventions"
-severity = "warn"
+severity = "error"
 matcher = "file_paths"
 description = "No size or orientation resource qualifiers (values-sw600dp, layout-land, -w840dp, -large…): fold / unfold is a resize, layouts adapt in code."
 doc = "docs/features/foldables.md"
@@ -137,12 +148,13 @@ message = "resource folder {dir}"
 [[rule]]
 id = "dto-fields-defaulted"
 area = "api"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
-description = "Every field of a @Serializable DTO in data/api is nullable or has a default, so a missing key never fails the bundle."
+description = "Every field of a @Serializable response DTO in data/api is nullable or has a default, so a missing key never fails the bundle (request bodies in ApiRequests.kt are written by the app, never decoded, and keep their required fields)."
 doc = "docs/api-and-push.md"
 hint = "Declare it `val x: T? = null` (or with a default) and apply the documented default in ApiMapper."
 paths = ["app/src/main/java/com/arcu/attnd/data/api/**/*.kt"]
+exclude = ["app/src/main/java/com/arcu/attnd/data/api/ApiRequests.kt"]   # outgoing bodies: the app writes them, never decodes them
 file_unless = '\A(?![\s\S]*@Serializable)'
 pattern = '^[ \t]*(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+)*(?:override[ \t]+)?va[lr][ \t]+(\w+)[ \t]*:[^=\n]*$'
 code_only = true
@@ -151,7 +163,7 @@ message = "field `{value}` has no default: {match}"
 [[rule]]
 id = "json-ignores-unknown-keys"
 area = "api"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "Every Json { } configuration that reads server or stored JSON sets ignoreUnknownKeys = true."
 doc = "docs/api-and-push.md"
@@ -167,7 +179,7 @@ message = "a Json configuration without ignoreUnknownKeys"
 [[rule]]
 id = "one-renderer"
 area = "components"
-severity = "warn"
+severity = "error"
 matcher = "pattern"
 description = "Screen sections and assistant blocks are drawn by the one renderer (ComponentView / ScreenComponentView in ui/components/ComponentView.kt, AssistantBlockView in ui/assistant/AssistantBlocksUi.kt): no other composable dispatches on section or block types."
 doc = "../Attnd-Web/docs/shared/screens.md#5-the-one-renderer-and-the-screens-drawn-from-layouts"
@@ -186,7 +198,7 @@ message = "dispatches on types itself: {match}"
 [[rule]]
 id = "docs-check"
 area = "conventions"
-severity = "warn"
+severity = "error"
 matcher = "docs_check"
 description = "scripts/docs/check.py passes: front matter, owners, links, docs/files.md lists every Kotlin file."
 doc = "docs/README.md"

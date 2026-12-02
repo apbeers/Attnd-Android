@@ -12,6 +12,7 @@ import com.arcu.attnd.data.EventRepository
 import com.arcu.attnd.data.HeadingSource
 import com.arcu.attnd.data.HeartStore
 import com.arcu.attnd.data.ImageDiskCache
+import com.arcu.attnd.data.ImageLoader
 import com.arcu.attnd.data.OnDeviceAssistant
 import com.arcu.attnd.data.PermissionsState
 import com.arcu.attnd.data.PlanStore
@@ -42,7 +43,6 @@ import com.arcu.attnd.domain.ServerSwitch
 import com.arcu.attnd.live.LiveNotifications
 import com.arcu.attnd.live.LiveUpdateController
 import com.arcu.attnd.push.PushNotifications
-import com.arcu.attnd.ui.components.ImageLoader
 import com.arcu.attnd.util.integrity.AttestationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

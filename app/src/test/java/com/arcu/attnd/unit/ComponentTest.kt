@@ -74,4 +74,24 @@ class ComponentTest {
         assertEquals(SectionCatalogue.PLACE_HEADER_PARTS, SectionCatalogue.type("header", LayoutScreen.PLACE_DETAIL)?.parts)
         assertTrue(ComponentCatalogue.chatScreenTypes.containsAll(listOf("menu", "performers", "faq", "getting_there", "my_schedule", "amenities")))
     }
+
+    @Test
+    fun detailScreensHandTheirSectionsToTheOneRenderer() {
+        // Shared screens §5 (iOS `ComponentTests.testDetailSectionsCarryScreenAndSubject`): a detail screen's section
+        // reaches the renderer as a component with its screen, its subject and its parts; Home's stays in Home's style.
+        val header = LayoutSection("header", show = listOf("time", "tags"), title = "Set", limit = 2)
+        val item = ComponentCatalogue.component(header, EntityRef(RefKind.SCHEDULE, 101), LayoutScreen.ITEM_DETAIL)
+        assertEquals("header", item.type)
+        assertEquals(LayoutScreen.ITEM_DETAIL, item.screen)
+        assertEquals(listOf("s101"), item.ids.map { it.code })
+        assertEquals("Set", item.title)
+        assertEquals(2, item.limit)
+        assertTrue(item.shows("time") && item.shows("tags") && !item.shows("status"))
+        assertEquals(LayoutScreen.PLACE_DETAIL, ComponentCatalogue.component(LayoutSection("about"), EntityRef(RefKind.LOCATION, 6), LayoutScreen.PLACE_DETAIL).screen)
+        assertEquals(LayoutScreen.EVENT_INFO, ComponentCatalogue.component(LayoutSection("faq"), screen = LayoutScreen.EVENT_INFO).screen)
+        assertEquals(LayoutScreen.OPTIONS_EVENT, ComponentCatalogue.component(LayoutSection("website"), screen = LayoutScreen.OPTIONS_EVENT).screen)
+        // Home (and no screen) is Home's style: the same component a chat answer decodes to.
+        assertNull(ComponentCatalogue.component(LayoutSection("faq"), screen = LayoutScreen.HOME).screen)
+        assertEquals(ComponentCatalogue.component(LayoutSection("faq", limit = 3), screen = LayoutScreen.HOME), ComponentCatalogue.decode(obj("""{"type":"faq","limit":3}""")))
+    }
 }

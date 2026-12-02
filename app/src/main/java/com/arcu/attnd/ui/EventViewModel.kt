@@ -23,7 +23,6 @@ import com.arcu.attnd.data.ScheduleController
 import com.arcu.attnd.data.RefreshResult
 import com.arcu.attnd.data.SyncState
 import com.arcu.attnd.data.UsageReporter
-import com.arcu.attnd.data.api.AttndApi
 import com.arcu.attnd.data.log.DiagnosticsController
 import com.arcu.attnd.data.log.DiagnosticsState
 import com.arcu.attnd.data.log.PerfRecorder
@@ -305,7 +304,7 @@ class EventViewModel(
         versionCode = BuildConfig.VERSION_CODE,
         buildType = BuildConfig.BUILD_TYPE,
         serverHost = ServerHost.host,
-        apiVersion = AttndApi.API_VERSION,
+        apiVersion = repository.apiVersion,
         osVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         device = "${Build.MANUFACTURER} ${Build.MODEL}",
         deviceId = repository.deviceId,

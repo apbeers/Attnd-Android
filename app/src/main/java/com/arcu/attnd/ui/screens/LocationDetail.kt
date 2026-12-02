@@ -51,9 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arcu.attnd.AttndApplication
-import com.arcu.attnd.domain.AboutText
-import com.arcu.attnd.domain.ContextFacts
+import com.arcu.attnd.domain.Component
+import com.arcu.attnd.domain.ComponentCatalogue
 import com.arcu.attnd.domain.DetailColumns
+import com.arcu.attnd.domain.EntityRef
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventLocation
 import com.arcu.attnd.domain.EventTime
@@ -63,6 +64,7 @@ import com.arcu.attnd.domain.Glance
 import com.arcu.attnd.domain.LayoutScreen
 import com.arcu.attnd.domain.LayoutSection
 import com.arcu.attnd.domain.PlaceWalkMap
+import com.arcu.attnd.domain.RefKind
 import com.arcu.attnd.domain.RelativeTime
 import com.arcu.attnd.domain.ScheduleGrouping
 import com.arcu.attnd.domain.ScreenFacts
@@ -73,25 +75,22 @@ import com.arcu.attnd.domain.Walking
 import com.arcu.attnd.ui.assistant.AssistantIntents
 import com.arcu.attnd.ui.assistant.MiniMap
 import com.arcu.attnd.ui.assistant.MiniPin
+import com.arcu.attnd.ui.components.DetailHost
 import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.HeartButton
 import com.arcu.attnd.ui.components.LiveDot
 import com.arcu.attnd.ui.components.LocalEventActions
 import com.arcu.attnd.ui.components.LocalScreenshotMode
 import com.arcu.attnd.ui.components.RemoteImage
+import com.arcu.attnd.ui.components.ScreenComponentView
 import com.arcu.attnd.ui.components.WalkTime
 import com.arcu.attnd.ui.components.rememberDistanceUnits
 import com.arcu.attnd.ui.components.rememberNow
 import com.arcu.attnd.ui.components.rememberSections
 import com.arcu.attnd.ui.components.rememberUserLocation
-import com.arcu.attnd.ui.sections.FactsSection
-import com.arcu.attnd.ui.sections.HoursSection
-import com.arcu.attnd.ui.sections.LinksSection
-import com.arcu.attnd.ui.sections.MenuSection
 import com.arcu.attnd.ui.sections.PhotoCreditLine
 import com.arcu.attnd.ui.sections.SectionCard
 import com.arcu.attnd.ui.sections.SectionTitle
-import com.arcu.attnd.ui.sections.TextSection
 import java.time.Instant
 
 /**
@@ -125,8 +124,11 @@ fun LocationDetail(
                 },
             )
         }
+        // The one renderer draws each section (ScreenComponentView's place-detail branches call the parts below).
+        val detail = DetailHost(bundle, place = location, onScheduleItem = onScheduleItemClick)
+        val subject = EntityRef(RefKind.LOCATION, location.id)
         DetailSections(sections, LayoutScreen.PLACE_DETAIL) { section ->
-            PlaceSection(section, bundle, location, now, onScheduleItemClick)
+            ScreenComponentView(ComponentCatalogue.component(section, subject, LayoutScreen.PLACE_DETAIL), detail = detail)
         }
     }
 }
@@ -170,27 +172,9 @@ private val READABLE_WIDTH = 680.dp
 
 private val SectionPadding = Modifier.padding(horizontal = 16.dp)
 
+/** The place detail's header (the renderer's `header` on [LayoutScreen.PLACE_DETAIL]). */
 @Composable
-private fun PlaceSection(section: LayoutSection, bundle: EventBundle, location: EventLocation, now: Instant, onScheduleItemClick: (Int) -> Unit) {
-    val context = location.context
-    when (section.type) {
-        "header" -> PlaceHeader(section, bundle, location, now)
-        "walk_map" -> PlaceWalkCard(location, SectionPadding)
-        "directions" -> location.coordinate?.let { DirectionsButton(it, SectionPadding) }
-        "now_next" -> NowNextLine(bundle, location, now, SectionPadding)
-        "about" -> TextSection(section.title ?: "About", AboutText.merged(location.description, context?.about), SectionPadding)
-        "hours" -> HoursSection(context?.hours.orEmpty(), SectionPadding, title = section.title)
-        "good_to_know" -> FactsSection(ContextFacts.place(context), SectionPadding, title = section.title)
-        "menu" -> MenuSection(context?.menu.orEmpty(), SectionPadding, title = section.title, limit = section.limit)
-        "links" -> LinksSection(context?.links.orEmpty(), SectionPadding, website = location.website, title = section.title)
-        "at_this_location" -> AtThisLocation(section, bundle, location, now, onScheduleItemClick)
-        // `ask_about` draws nothing since Nov 21, 2026; unknown types are skipped.
-        else -> Unit
-    }
-}
-
-@Composable
-private fun PlaceHeader(section: LayoutSection, bundle: EventBundle, location: EventLocation, now: Instant) {
+internal fun PlaceHeader(section: Component, bundle: EventBundle, location: EventLocation, now: Instant) {
     val actions = LocalEventActions.current
     if (section.shows("image") && bundle.display.showLocationImages && location.imageUrl != null) {
         Box {
@@ -249,7 +233,7 @@ internal fun NowNextLine(bundle: EventBundle, location: EventLocation, now: Inst
 }
 
 @Composable
-private fun DirectionsButton(point: GeoPoint, modifier: Modifier = Modifier) {
+internal fun DirectionsButton(point: GeoPoint, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Button(onClick = { AssistantIntents.directions(context, point) }, modifier = modifier) {
         Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -264,7 +248,7 @@ private fun DirectionsButton(point: GeoPoint, modifier: Modifier = Modifier) {
  * Directions (Google Maps; the app never navigates); otherwise the plain Directions button.
  */
 @Composable
-private fun PlaceWalkCard(location: EventLocation, modifier: Modifier = Modifier) {
+internal fun PlaceWalkCard(location: EventLocation, modifier: Modifier = Modifier) {
     val destination = location.coordinate ?: return
     val screenshot = LocalScreenshotMode.current
     val user = if (screenshot) null else rememberUserLocation()
@@ -304,7 +288,7 @@ private fun PlaceWalkCard(location: EventLocation, modifier: Modifier = Modifier
 
 /** What's on at the place, in start order (relative times in the event's zone). */
 @Composable
-private fun AtThisLocation(section: LayoutSection, bundle: EventBundle, location: EventLocation, now: Instant, onScheduleItemClick: (Int) -> Unit) {
+internal fun AtThisLocation(section: Component, bundle: EventBundle, location: EventLocation, now: Instant, onScheduleItemClick: (Int) -> Unit) {
     val zone = bundle.event.zone
     val items = remember(bundle.schedule, location.id) { ScheduleGrouping.sortChronologically(bundle.scheduleAt(location.id)) }
     if (items.isEmpty()) return

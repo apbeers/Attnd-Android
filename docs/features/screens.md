@@ -73,6 +73,15 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   map, `update_banner`; `status` draws nothing), reusing the assistant's cards through `LocalBlockActions`.
   `ComponentHost` (`LocalComponentHost`) adds My schedule, the dismissed urgent ids, the newest-update banner, the
   event info and the gear. `AssistantBlock.ComponentBlock` in a chat answer goes to the same `ScreenComponentView`.
+- **One `when` over section types** (shared screens §5, arch rule `one-renderer`, an error): the place and item
+  details, the event's info page and Options' event rows hand their sections to `ScreenComponentView` too, as
+  `ComponentCatalogue.component(section, subject, screen)`: `Component.screen` names the screen when it draws a type
+  its own way (null = Home's style) and `DetailHost` carries the bundle, the item or place and the taps. Where a type
+  looks different there (the detail's 16 dp padded sections, the item / place header, `place_link`, `walk_map`,
+  `directions`, `at_this_location`, the item countdown, the info page's FAQ and amenities without a cap, Options'
+  website and "About this event" rows), the renderer's branch says so and calls that screen's part (`ItemHeader`,
+  `PlaceHeader`, `PlaceLink`, `ItemCountdown`, `PlaceWalkCard`, `DirectionsButton`, `NowNextLine`,
+  `AtThisLocation`, kept in the screen files). Test `ComponentTest.detailScreensHandTheirSectionsToTheOneRenderer`.
 - **Home** (`HomeScreen.kt`): the `home` sections, no top app bar; taps open the item on its tab. Two columns on an
   expanded window and the tabletop glance: [`foldables.md`](foldables.md). Home's urgent card (`UrgentCard`,
   `HomeUrgent.pick`): swiped sideways or TalkBack's Dismiss, dismissed everywhere with an **Undo** snackbar

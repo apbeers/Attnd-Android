@@ -36,16 +36,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.arcu.attnd.domain.AboutText
 import com.arcu.attnd.domain.AppLog
-import com.arcu.attnd.domain.ContextFacts
+import com.arcu.attnd.domain.Component
+import com.arcu.attnd.domain.ComponentCatalogue
+import com.arcu.attnd.domain.EntityRef
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventTime
 import com.arcu.attnd.domain.Glance
 import com.arcu.attnd.domain.LayoutScreen
-import com.arcu.attnd.domain.LayoutSection
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.PlanShare
+import com.arcu.attnd.domain.RefKind
 import com.arcu.attnd.domain.RelativeTime
 import com.arcu.attnd.domain.ScheduleGrouping
 import com.arcu.attnd.domain.ScheduleItem
@@ -54,17 +55,15 @@ import com.arcu.attnd.domain.SearchKind
 import com.arcu.attnd.domain.Tags
 import com.arcu.attnd.ui.assistant.AssistantIntents
 import com.arcu.attnd.ui.components.CountdownClock
+import com.arcu.attnd.ui.components.DetailHost
 import com.arcu.attnd.ui.components.DistanceArrow
 import com.arcu.attnd.ui.components.HeartButton
 import com.arcu.attnd.ui.components.LocalScreenshotMode
+import com.arcu.attnd.ui.components.ScreenComponentView
 import com.arcu.attnd.ui.components.WalkTime
 import com.arcu.attnd.ui.components.rememberCountdownSeconds
 import com.arcu.attnd.ui.components.rememberNow
 import com.arcu.attnd.ui.components.rememberSections
-import com.arcu.attnd.ui.sections.FactsSection
-import com.arcu.attnd.ui.sections.LinksSection
-import com.arcu.attnd.ui.sections.PerformersSection
-import com.arcu.attnd.ui.sections.TextSection
 import com.arcu.attnd.ui.theme.themedProgressColor
 import java.time.Instant
 
@@ -94,31 +93,20 @@ fun ScheduleItemDetail(
                 },
             )
         }
+        // The one renderer draws each section (ScreenComponentView's item-detail branches call the parts below).
+        val detail = DetailHost(bundle, item = item, onLocation = onLocationClick)
+        val subject = EntityRef(RefKind.SCHEDULE, item.id)
         DetailSections(sections, LayoutScreen.ITEM_DETAIL) { section ->
-            ItemSection(section, bundle, item, now, onLocationClick)
+            ScreenComponentView(ComponentCatalogue.component(section, subject, LayoutScreen.ITEM_DETAIL), detail = detail)
         }
     }
 }
 
 private val Padded = Modifier.padding(horizontal = 16.dp)
 
+/** The item detail's header (the renderer's `header` on [LayoutScreen.ITEM_DETAIL]). */
 @Composable
-private fun ItemSection(section: LayoutSection, bundle: EventBundle, item: ScheduleItem, now: Instant, onLocationClick: (Int) -> Unit) {
-    val context = item.context
-    when (section.type) {
-        "header" -> ItemHeader(section, bundle, item, now)
-        "about" -> TextSection(section.title ?: "About", AboutText.merged(item.description, context?.about), Padded)
-        "performers" -> PerformersSection(context?.performers.orEmpty(), Padded, title = section.title)
-        "good_to_know" -> FactsSection(ContextFacts.item(context), Padded, title = section.title)
-        "links" -> LinksSection(context?.links.orEmpty(), title = section.title, modifier = Padded)
-        "place_link" -> PlaceLink(bundle, item, onLocationClick)
-        "countdown" -> ItemCountdown(bundle, item, section.title)
-        else -> Unit
-    }
-}
-
-@Composable
-private fun ItemHeader(section: LayoutSection, bundle: EventBundle, item: ScheduleItem, now: Instant) {
+internal fun ItemHeader(section: Component, bundle: EventBundle, item: ScheduleItem, now: Instant) {
     val zone = bundle.event.zone
     Column(Padded.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +165,7 @@ private fun ShareButton(bundle: EventBundle, item: ScheduleItem) {
 
 /** The item's place (tap → its detail) with distance and walk, or "General". */
 @Composable
-private fun PlaceLink(bundle: EventBundle, item: ScheduleItem, onLocationClick: (Int) -> Unit) {
+internal fun PlaceLink(bundle: EventBundle, item: ScheduleItem, onLocationClick: (Int) -> Unit) {
     val location = bundle.location(item.locationId)
     Column(Padded, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (location != null) {
@@ -202,7 +190,7 @@ private fun PlaceLink(bundle: EventBundle, item: ScheduleItem, onLocationClick: 
 
 /** Until the item starts: "Starts in 2:14:05" ([CountdownClock]: "3d 4h 12m", "45 days"), with the start in the event's zone. */
 @Composable
-private fun ItemCountdown(bundle: EventBundle, item: ScheduleItem, title: String?) {
+internal fun ItemCountdown(bundle: EventBundle, item: ScheduleItem, title: String?) {
     val zone = bundle.event.zone
     val start = item.startTime?.toInstant() ?: return
     if (rememberCountdownSeconds(start) <= 0) return

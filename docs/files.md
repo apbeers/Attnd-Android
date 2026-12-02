@@ -82,12 +82,14 @@ app/
     data/
       net/HttpClient.kt           #   HttpURLConnection client (no caching, so 304s reach us)
       api/AttndApi.kt             #   v2 endpoints; 401 → re-attest → retry once; ETag/If-None-Match
-      api/ApiDtos.kt              #   @Serializable wire format (all fields nullable) + ApiJson config
+      api/ApiDtos.kt              #   @Serializable response wire format (all fields nullable) + ApiJson config
+      api/ApiRequests.kt          #   @Serializable request bodies (join, leave, device, usage): written, never decoded
       api/ApiMapper.kt            #   DTO → domain, applying defaults
       api/ContextMapper.kt        #   Lenient JsonElement decoding: API-018 context, API-023 theme, API-027 live_activity
       EventRepository.kt          #   Single source of truth (StateFlow bundle), join/leave/refresh, disk cache, push token state
       PreviewPoller.kt            #   API-026 preview phone: `changes/` long-poll while resumed (`EventViewModel.previewSync`)
-      ImageDiskCache.kt           #   API-007 offline images (filesDir/images/): fetch, prefetch, clean-up
+      ImageDiskCache.kt           #   API-007 offline images (filesDir/images/): fetch, prefetch, clean-up; memory-only downloads
+      ImageLoader.kt              #   The image loader: memory → disk → network (RemoteImage draws what it loads)
       OnDeviceAssistant.kt        #   ML Kit GenAI Prompt API wrapper: availability, model download, answer (guarded)
       UsageReporter.kt            #   API-005 anonymous usage counts: aggregate, flush every ~60 s / background / leave
       AttestedTokenProvider.kt    #   Bearer token: attestation JWT or static key
@@ -115,7 +117,7 @@ app/
       AttndApp.kt                 #   Root composable, theme (accent colour), EventShell with NavigationSuiteScaffold
       MapTab.kt                   #   Foldable-aware map + secondary pane
       assistant/                  #   Event assistant: AssistantController (the chat's turns, proposals, ActionExecutor, the model's tool loop, live hints), PlanChat (AskAttndChat: bubbles, working / done lines, inline components, proposal + Undo cards, follow-up chips, composer, Your Day, download card, wide layout; RunningLateCard), AssistantBlocksUi (one component per block type), MiniMap (+ QrImage, day routes), AssistantIntents (share, Maps)
-      components/                 #   ComponentView.kt (the one renderer: ComponentView / ScreenComponentView, ComponentHost), ScreenEnv.kt (LocalScreenEnv, rememberSections), EventInfo.kt (EventInfoCard, EventWebsiteButton), RemoteImage, PanePair (the one two-pane container), FoldAwareBox, PaneSnackbarHost (Undo toast in one pane), IdListDetail, banners, chips, QR scanner; Glance.kt (DistanceArrow, WalkTime, HeartButton, AskAboutButton, PeekSheet, UpdateBanner, LocalEventActions, LocalScreenshotMode)
+      components/                 #   ComponentView.kt (the one renderer: ComponentView / ScreenComponentView, ComponentHost, DetailHost: every screen's sections), ScreenEnv.kt (LocalScreenEnv, rememberSections), EventInfo.kt (EventInfoCard, EventWebsiteButton), RemoteImage, PanePair (the one two-pane container), FoldAwareBox, PaneSnackbarHost (Undo toast in one pane), IdListDetail, banners, chips, QR scanner; Glance.kt (DistanceArrow, WalkTime, HeartButton, AskAboutButton, PeekSheet, UpdateBanner, LocalEventActions, LocalScreenshotMode)
       sections/                   #   ContextSections.kt: API-018 sections (performers + Listen on Apple Music, good to know, links, hours, menu, FAQ, amenities, text), PhotoCreditLine (API-031)
       screens/                    #   Home (layout sections), LocationDetail / ScheduleDetail / EventInfoScreen (+ OptionsEventRows) from the layout, PlaceEventsDisclosure, Launch, Map, Locations, Schedule, Notifications, Flyer, Options (+ LogViewerScreen), Search (SearchFab, EventTopBar, SearchDetail), Onboarding (tour)
       theme/
@@ -169,7 +171,7 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `ui/components/PanePair.kt` | The one two-pane container on `SupportingPaneScaffold` |
 | `ui/components/PaneSnackbarHost.kt` | The Undo toast kept in one pane |
 | `ui/components/QrScanner.kt` | The camera QR scanner dialog |
-| `ui/components/RemoteImage.kt` | The image loader: memory → disk → network |
+| `ui/components/RemoteImage.kt` | A remote image (`RemoteImage`, `ImagePlaceholder`), loaded by `data/ImageLoader.kt` |
 | `ui/screens/EventInfoScreen.kt` | The event's info from the `event_info` layout |
 | `ui/screens/FlyerScreen.kt` | The flyer: an image inline, or a PDF in the system viewer |
 | `ui/screens/HomeScreen.kt` | The Home tab from the `home` layout; two columns and tabletop |

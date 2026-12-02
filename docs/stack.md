@@ -38,7 +38,7 @@ shared:
 - **Live Updates** (Android 16 promoted ongoing notifications; an ordinary ongoing notification on 13–15) through `androidx.core` 1.19.1 `NotificationCompat` (`ProgressStyle`, `setRequestPromotedOngoing`, `setShortCriticalText`), driven by inexact `AlarmManager.setWindow` alarms (see Planner & Live Update)
 - **Networking**: `HttpURLConnection` + coroutines (`data/net/HttpClient.kt`)
 - **JSON**: kotlinx.serialization (`ignoreUnknownKeys`, every field defaulted)
-- **Images**: in-house loader (`ui/components/RemoteImage.kt`: memory LruCache → disk `data/ImageDiskCache.kt` in `filesDir/images/` → HttpURLConnection; BitmapFactory decode)
+- **Images**: in-house loader (`data/ImageLoader.kt`: memory LruCache → disk `data/ImageDiskCache.kt` in `filesDir/images/` → HttpURLConnection; BitmapFactory decode; drawn by `ui/components/RemoteImage.kt`)
 - **AndroidX lifecycle** ViewModel + `collectAsStateWithLifecycle`
 - **Google Maps**: `maps-compose` + `maps-compose-utils` (googlemaps first-party; marker clustering, `MarkerComposable` pins), Play Services location (fused location + `FusedOrientationProviderClient` compass)
 - **Google Routes API v2** `computeRoutes` (WALK) over HttpURLConnection for walking routes on the map (`data/WalkRouter.kt`; same `MAPS_API_KEY`, see Glance)
