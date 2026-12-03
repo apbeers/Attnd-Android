@@ -96,7 +96,8 @@ the runtime is in `live/`.
   (`ScreenshotScreen.LIVE`, `LiveUpdateController.screenshot`): it follows the joined event and the in-memory My
   schedule whatever Follow says, without reminders, the urgent mode, the day's dismissal, wake-ups or anything stored,
   on its own DEFAULT-importance channel (`LiveNotifications.CHANNEL_SCREENSHOT`, no sound, created only then) so the
-  lock screen shows it.
+  lock screen shows it. The "See it work" `wrap` shot (`ScreenshotScreen.WRAP`, `LiveUpdateController.screenshotSummary`) shows
+  the day that just ended (`LiveFollow.endedToday`: "That's a wrap for today") rather than the next day.
 - **Driving** (`LiveUpdateController`, no server): recomputed whenever the bundle (join, refresh, `content_updated`
   push), My schedule / hearts or `PlanStore` change (AppGraph), on resume, alarms, actions, boot / app update / time
   zone change (`LiveUpdateReceiver`). Next wake (`LiveFollow.nextWake`: the day's start / end / summary end, every

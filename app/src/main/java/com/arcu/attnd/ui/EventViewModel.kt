@@ -744,6 +744,7 @@ class EventViewModel(
         schedule.useMemoryStorage()
         planStore.useMemory()
         liveUpdates.screenshot = request.postsLiveUpdate
+        liveUpdates.screenshotSummary = request.screen == ScreenshotScreen.WRAP
         liveUpdates.suspended = !request.postsLiveUpdate
         liveUpdates.requestRefresh()
         nav.update { it.copy(showOptions = false, focusLocationId = null, planOpen = false) }

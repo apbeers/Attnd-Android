@@ -92,6 +92,9 @@ class LiveUpdateController(
     @Volatile
     var screenshot: Boolean = false
 
+    /** The story's `wrap` shot: the day that just ended (its "That's a wrap for today") over the next day. */
+    var screenshotSummary: Boolean = false
+
     fun requestRefresh() {
         scope.launch { refresh() }
     }
@@ -166,7 +169,7 @@ class LiveUpdateController(
         val decision = LiveFollow.decision(day, now, zone)
         // From 3 h before the day's first entry on, never earlier (in the foreground too); kept once up.
         val dayShown = LiveFollow.showsDay(day, decision, now, zone, showing, screenshot = shot)
-        val shownDay = if (dayShown) day else summaryDay?.takeIf { showing }
+        val shownDay = if (shot && screenshotSummary && summaryDay != null) summaryDay else if (dayShown) day else summaryDay?.takeIf { showing }
         val late = if (shownDay?.followsHearts == true && plan != null && !plan.isEmpty) LiveAssist.runningLate(plan, bundle, now, user, skipped) else null
         val state = when {
             shownDay != null -> {

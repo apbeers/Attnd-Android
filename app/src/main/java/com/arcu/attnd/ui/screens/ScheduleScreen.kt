@@ -191,7 +191,9 @@ fun ScheduleList(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (zone.normalized() != ZoneId.systemDefault().normalized()) {
+            // A story clock's fixed-offset zone (screenshot mode, StoryClock) is a stand-in: no note.
+            val storyZone = LocalScreenshotMode.current && zone is java.time.ZoneOffset
+            if (zone.normalized() != ZoneId.systemDefault().normalized() && !storyZone) {
                 Text(
                     "Times shown in ${EventTime.zoneLabel(zone, now)}",
                     style = MaterialTheme.typography.labelMedium,
