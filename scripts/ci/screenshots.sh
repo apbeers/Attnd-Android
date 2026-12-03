@@ -322,11 +322,14 @@ capture() {
 }
 
 # ── "See it work" story (STORY_PLAN) ──────────────────────────────────────────────────────────
-story_capture() {  # track step screen clock opens location lock seconds
-  local track=$1 step=$2 screen=$3 clock=$4 opens=$5 location=$6 lock=$7 seconds=$8
+story_capture() {  # track step screen clock opens location lock seconds [dark]
+  local track=$1 step=$2 screen=$3 clock=$4 opens=$5 location=$6 lock=$7 seconds=$8 dark=${9:-}
   local dest="$STORY_OUT/$track" file hhmm args
   mkdir -p "$dest"
-  file="$dest/$step.png"
+  file="$dest/$step${dark:+.dark}.png"
+  # Dark: the same step launched again in night mode (switching a running app recreates it: maps lose tiles,
+  # fields take focus), screenshot only.
+  if [ -n "$dark" ]; then sh_adb cmd uimode night yes; else sh_adb cmd uimode night no; fi
   hhmm=${clock/:/}
   unlock
   restore_clock
@@ -350,11 +353,12 @@ story_capture() {  # track step screen clock opens location lock seconds
   sleep "$SETTLE_SECONDS"
   [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
   if [ "$screen" = walk ]; then "$ADB" emu geo fix ${STORY_WALK_FROM:--97.33160 32.74941} > /dev/null 2>&1 || true; sleep 5; fi
-  if "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then sh_adb input keyevent KEYCODE_BACK; sleep 1; fi
+  # Ask Attnd's field can bring the keyboard up; elsewhere BACK would close what the step opened (a place's detail).
+  if [ "$screen" = ask ] && "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then sh_adb input keyevent KEYCODE_BACK; sleep 1; fi
   if [ "$lock" = True ]; then
     local waited=0
     until live_posted; do
-      if [ "$waited" -ge "$LIVE_WAIT_SECONDS" ]; then echo "::warning::story $track/$step: no Live Update posted"; restore_clock; return 1; fi
+      if [ "$waited" -ge "$LIVE_WAIT_SECONDS" ]; then echo "::warning::story $track/$step: no Live Update posted"; restore_clock; sh_adb cmd uimode night no; return 1; fi
       sleep 2; waited=$((waited + 2))
     done
     lock_screen_settings
@@ -364,6 +368,12 @@ story_capture() {  # track step screen clock opens location lock seconds
     sleep 4
   fi
   "$ADB" exec-out screencap -p > "$file"
+  if [ -n "$dark" ]; then
+    if [ "$lock" = True ]; then unlock; restore_clock; fi
+    sh_adb cmd uimode night no
+    echo "  $file ($(stat -c %s "$file") bytes, night mode)"
+    return 0
+  fi
   ui_dump > "$dest/$step.ui.xml"
   python3 "$(dirname "$0")/story_elements.py" "$dest/$step.ui.xml" "$file" > "$dest/$step.elements.json" || rm -f "$dest/$step.elements.json"
   rm -f "$dest/$step.ui.xml"
@@ -371,15 +381,6 @@ story_capture() {  # track step screen clock opens location lock seconds
   sh_adb rm -f /sdcard/attnd_story.mp4 || true
   "$ADB" shell screenrecord --time-limit "${seconds%.*}" /sdcard/attnd_story.mp4 > /dev/null 2>&1 || true
   "$ADB" pull /sdcard/attnd_story.mp4 "$dest/$step.mp4" > /dev/null 2>&1 || true
-  # The same screen in dark mode (<step>.dark.png; the page shows it under prefers-color-scheme: dark).
-  if [ "${STORY_DARK:-1}" = 1 ]; then
-    sh_adb cmd uimode night yes
-    sleep 4
-    [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
-    "$ADB" exec-out screencap -p > "$dest/$step.dark.png" || rm -f "$dest/$step.dark.png"
-    sh_adb cmd uimode night no
-    sleep 2
-  fi
   if [ "$lock" = True ]; then unlock; restore_clock; fi
   echo "  $file ($(stat -c %s "$file") bytes, clock $clock)"
 }
@@ -399,6 +400,11 @@ PY
     if story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds" \
       || { sh_adb input keyevent KEYCODE_BACK; sleep 5; story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds"; }; then
       captured=$((captured + 1))
+      # The same step in dark mode (<step>.dark.png; the page shows it under prefers-color-scheme: dark).
+      if [ "${STORY_DARK:-1}" = 1 ]; then
+        story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds" dark \
+          || echo "::warning::story $track/$step: no dark capture"
+      fi
     else
       echo "::warning::story $track/$step: not captured"
     fi
