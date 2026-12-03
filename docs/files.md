@@ -28,7 +28,8 @@ app/
       LocationGrouping.kt         #   category grouping, filters, mappable pins, bounds
       JoinLinks.kt                #   /join/<code>/ App Links + install-referrer parsing; API-026 `previewToken` (`?preview=`)
       PreviewPhone.kt             #   API-026 `PreviewPoll`: changes/ answer → refresh / wait / stop, when it runs, the capsule, the join answer
-      ScreenshotRequest.kt        #   Debug store-screenshot mode: launch extras → screen to show
+      ScreenshotRequest.kt        #   Debug store-screenshot mode: launch extras → screen to show; the "See it work" story states
+      StoryClock.kt               #   "See it work" story clock: rebases the bundle so the event-local time reads the story time
       UsageAggregator.kt          #   API-005 counts by (name, detail, UTC 5-minute window) + metric names
       SupportInfo.kt              #   API-004 build/device/event details, support code, copy text
       ImageCachePlan.kt           #   API-007 image cache: file names, referenced URLs, stale files, budget; API-031 live place photos (never stored)

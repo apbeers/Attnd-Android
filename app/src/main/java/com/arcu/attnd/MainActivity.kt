@@ -111,6 +111,8 @@ class MainActivity : ComponentActivity() {
                 screen = intent.getStringExtra(ScreenshotRequest.EXTRA_SCREEN),
                 eventCode = intent.getStringExtra(ScreenshotRequest.EXTRA_EVENT_CODE),
                 locationName = intent.getStringExtra(ScreenshotRequest.EXTRA_LOCATION),
+                storyClock = intent.getStringExtra(ScreenshotRequest.EXTRA_STORY_CLOCK),
+                storyOpens = intent.getStringExtra(ScreenshotRequest.EXTRA_STORY_OPENS),
             )
             if (screenshot != null) {
                 // Screenshot mode is quiet: no log uploads, no performance counts.

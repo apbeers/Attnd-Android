@@ -124,11 +124,14 @@ val LocalEventActions = compositionLocalOf { EventActions() }
  */
 val LocalScreenshotMode = staticCompositionLocalOf { false }
 
+/** Screenshot mode's story `walk`: the position is tracked after all (walk time and route); false otherwise. */
+val LocalScreenshotPosition = staticCompositionLocalOf { false }
+
 // ── Position and heading ────────────────────────────────────────────────────
 
 @Composable
 private fun sensorsGraph(): AppGraph? {
-    if (LocalInspectionMode.current || LocalScreenshotMode.current) return null
+    if (LocalInspectionMode.current || (LocalScreenshotMode.current && !LocalScreenshotPosition.current)) return null
     return (LocalContext.current.applicationContext as? AttndApplication)?.graph
 }
 

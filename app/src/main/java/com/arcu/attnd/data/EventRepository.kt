@@ -90,6 +90,13 @@ class EventRepository(
     private val _bundle = MutableStateFlow<EventBundle?>(null)
     val bundle: StateFlow<EventBundle?> = _bundle.asStateFlow()
 
+    /**
+     * Screenshot mode's "See it work" story ([com.arcu.attnd.domain.ScreenshotRequest.story]): every bundle as the
+     * story shows it, in memory only (the saved copy stays the server's). Null outside screenshot mode.
+     */
+    @Volatile
+    var presentBundle: ((EventBundle) -> EventBundle)? = null
+
     private val _sync = MutableStateFlow(SyncState(lastSyncedAt = prefs.lastSyncedAt))
     val sync: StateFlow<SyncState> = _sync.asStateFlow()
 
@@ -209,7 +216,7 @@ class EventRepository(
             )
         }
         if (cached == null) prefs.bundleEtag = null
-        _bundle.value = cached
+        _bundle.value = cached?.let { presentBundle?.invoke(it) ?: it }
         cached?.let { prefetchImages(it) }
         cached
     }
@@ -505,7 +512,7 @@ class EventRepository(
                         prefs.bundleEtag = response.etag
                         prefs.bundleSections = SectionCatalogue.VERSION
                         val previousVersion = _bundle.value?.contentVersion
-                        AppLog.section("bundle_apply") { _bundle.value = parsed }
+                        AppLog.section("bundle_apply") { _bundle.value = presentBundle?.invoke(parsed) ?: parsed }
                         AppLog.info(
                             LogEvent.NET_BUNDLE_APPLIED, "Bundle ${parsed.contentVersion} applied",
                             mapOf(

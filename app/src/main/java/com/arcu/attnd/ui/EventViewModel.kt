@@ -227,6 +227,8 @@ data class AppUiState(
     val inAppBanner: InAppBanner? = null,
     /** Store-screenshot mode: no location tracking, map glance features, badge or banner. */
     val isScreenshot: Boolean = false,
+    /** Screenshot mode's story `walk`: the position is tracked after all (walk time and route on the map). */
+    val screenshotShowsPosition: Boolean = false,
     /**
      * Store screenshots of the tab screens (not Home, Ask Attnd or the Live Update): the tabs without Home, titled
      * as before ("Locations"), and the built-in screens instead of the event's layouts.
@@ -408,7 +410,8 @@ class EventViewModel(
                 nearby = state.nearby,
                 showOptions = navState.showOptions && bundle != null,
                 notificationsEnabled = state.notificationsEnabled,
-                showUserLocation = state.showUserLocation,
+                showUserLocation = state.showUserLocation || screenshot?.showsPosition == true,
+                screenshotShowsPosition = screenshot?.showsPosition == true,
                 focusLocationId = navState.focusLocationId,
                 focusScheduleItemId = navState.focusScheduleItemId,
                 focusNotificationId = navState.focusNotificationId,
@@ -737,6 +740,7 @@ class EventViewModel(
     fun startScreenshot(request: ScreenshotRequest) {
         screenshotMode = true
         screenshotRequest = request
+        if (request.storyClock != null) repository.presentBundle = { request.story(it, Instant.now()) }
         schedule.useMemoryStorage()
         planStore.useMemory()
         liveUpdates.screenshot = request.postsLiveUpdate
@@ -781,6 +785,10 @@ class EventViewModel(
         withTimeoutOrNull(SCREENSHOT_CHAT_WAIT_MS) { assistantController.state.first { it.eventId == eventId } }
         assistantController.clearConversation()
         nav.showPlan()
+        if (screenshotRequest?.screen == ScreenshotScreen.ASK) {
+            assistantController.submit(ScreenshotRequest.ASK_STORY)
+            return
+        }
         assistantController.submit(ScreenshotRequest.ASK_NEXT)
         assistantController.planRequest(ScreenshotRequest.ASK_PLAN, source = "example")
     }

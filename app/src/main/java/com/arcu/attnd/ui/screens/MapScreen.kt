@@ -137,6 +137,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
+import androidx.compose.ui.platform.testTag
 
 private const val STREET_ZOOM = 16f
 
@@ -645,7 +646,7 @@ private fun SelectedLocationCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    ElevatedCard(modifier) {
+    ElevatedCard(modifier.testTag("map.card")) {
         Column(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

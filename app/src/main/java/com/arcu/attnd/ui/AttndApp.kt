@@ -119,6 +119,9 @@ import com.arcu.attnd.ui.components.ComponentHost
 import com.arcu.attnd.ui.components.withOpen
 import com.arcu.attnd.data.AssistantAvailability
 import kotlinx.coroutines.delay
+import com.arcu.attnd.ui.components.LocalScreenshotPosition
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.semantics.testTagsAsResourceId
 
 /** Root composable: theme (the event's API-023 theme, else its accent colour) and launch vs. event UI. */
 @Composable
@@ -132,12 +135,16 @@ fun AttndApp(viewModel: EventViewModel = viewModel(factory = EventViewModel.Fact
             modelAvailable = state.assistant.availability == AssistantAvailability.AVAILABLE,
             hasSchedule = state.mySchedule?.isEmpty == false,
         )
-        CompositionLocalProvider(LocalScreenshotMode provides state.isScreenshot, LocalScreenEnv provides screenEnv) {
+        CompositionLocalProvider(
+            LocalScreenshotMode provides state.isScreenshot,
+            LocalScreenshotPosition provides state.screenshotShowsPosition,
+            LocalScreenEnv provides screenEnv,
+        ) {
             if (state.update.level == UpdateLevel.REQUIRED) {
                 UpdateRequiredScreen(state.update)
                 return@CompositionLocalProvider
             }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().storyTags(state.isScreenshot)) {
                 when (state.phase) {
                     AppPhase.LOADING -> Surface(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() }
@@ -669,3 +676,10 @@ private fun AssistantEffects(controller: AssistantController) {
         }
     }
 }
+
+
+/** "See it work": in screenshot mode the test tags (`home.<section>`, `map.card`) are resource ids, so the capture
+ * script's `uiautomator dump` finds their boxes (docs/ci-and-store.md). */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.storyTags(screenshot: Boolean): Modifier =
+    if (screenshot) semantics { testTagsAsResourceId = true } else this
