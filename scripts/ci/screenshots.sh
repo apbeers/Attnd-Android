@@ -200,6 +200,9 @@ log "Install $APK"
 endlog
 
 ui_dump() {
+  # The previous step's dump is removed first: `uiautomator dump` can fail with exit status 0 (no idle state on the
+  # lock screen, where the Live Update's timer ticks), and the old file would give this step another screen's boxes.
+  "$ADB" shell rm -f /sdcard/attnd_ui.xml > /dev/null 2>&1 || true
   "$ADB" shell uiautomator dump /sdcard/attnd_ui.xml > /dev/null 2>&1 && "$ADB" shell cat /sdcard/attnd_ui.xml 2> /dev/null || true
 }
 

@@ -396,7 +396,9 @@ fun EventMap(
     val onLabelColor = MaterialTheme.colorScheme.onSurface
     val routeColor = MaterialTheme.colorScheme.primary
 
-    Box(modifier.fillMaxSize()) {
+    // The map's own box carries the tag: GoogleMap is a platform view, whose modifier's test tag uiautomator doesn't see.
+    // graph: reads locations[].latitude, locations[].longitude, locations[].name, schedule[].location_id, schedule[].start_time
+    Box(modifier.fillMaxSize().testTag("map.map")) {
         if (LocalInspectionMode.current) {
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
@@ -404,8 +406,7 @@ fun EventMap(
             ) { Text("Map preview") }
         } else {
             GoogleMap(
-                // graph: reads locations[].latitude, locations[].longitude, locations[].name, schedule[].location_id, schedule[].start_time
-                modifier = Modifier.fillMaxSize().testTag("map.map"),
+                modifier = Modifier.fillMaxSize(),
                 cameraPositionState = cameraPositionState,
                 contentPadding = contentPadding,
                 properties = MapProperties(
