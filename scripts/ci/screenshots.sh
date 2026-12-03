@@ -353,8 +353,8 @@ story_capture() {  # track step screen clock opens location lock seconds [dark]
   sleep "$SETTLE_SECONDS"
   [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
   if [ "$screen" = walk ]; then "$ADB" emu geo fix ${STORY_WALK_FROM:--97.33160 32.74941} > /dev/null 2>&1 || true; sleep 5; fi
-  # Ask Attnd's field can bring the keyboard up; elsewhere BACK would close what the step opened (a place's detail).
-  if [ "$screen" = ask ] && "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then sh_adb input keyevent KEYCODE_BACK; sleep 1; fi
+  # A search field can bring the keyboard up (Schedule, Places): BACK only hides it.
+  if "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then sh_adb input keyevent KEYCODE_BACK; sleep 1; fi
   if [ "$lock" = True ]; then
     local waited=0
     until live_posted; do
