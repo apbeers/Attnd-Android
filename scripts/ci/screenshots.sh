@@ -34,8 +34,9 @@
 #                    state at its story clock (--es attnd_story_clock / attnd_story_opens; demo-mode status bar
 #                    at that time; for lock-screen steps the device clock too), the test tags' boxes from
 #                    `uiautomator dump` (story_elements.py) and a few seconds of `screenrecord` ->
-#                    $STORY_OUT/<track>/<step>.png, .elements.json, .mp4 (default build/story/android).
-#                    `walk` grants location and puts the emulator ~250 m from the place (STORY_WALK_FROM lon,lat).
+#                    $STORY_OUT/<track>/<step>.png, .dark.png (night mode; STORY_DARK=0: none), .elements.json, .mp4
+#                    (default build/story/android). `walk` and `launch` grant location and put
+#                    the emulator ~250 m from the place (STORY_WALK_FROM lon,lat): the route / the events nearby.
 set -euo pipefail
 
 APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
@@ -339,7 +340,8 @@ story_capture() {  # track step screen clock opens location lock seconds
     sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
     [ "$clock" != - ] && LIVE_CLOCK=$clock set_clock
   fi
-  if [ "$screen" = walk ]; then
+  # walk: the route from here; launch: the events nearby (no permission prompt over the screen).
+  if [ "$screen" = walk ] || [ "$screen" = launch ]; then
     sh_adb pm grant "$PACKAGE" android.permission.ACCESS_FINE_LOCATION || true
     sh_adb pm grant "$PACKAGE" android.permission.ACCESS_COARSE_LOCATION || true
     "$ADB" emu geo fix ${STORY_WALK_FROM:--97.33160 32.74941} > /dev/null 2>&1 || echo "::warning::story: couldn't set the emulator's position"
@@ -369,6 +371,15 @@ story_capture() {  # track step screen clock opens location lock seconds
   sh_adb rm -f /sdcard/attnd_story.mp4 || true
   "$ADB" shell screenrecord --time-limit "${seconds%.*}" /sdcard/attnd_story.mp4 > /dev/null 2>&1 || true
   "$ADB" pull /sdcard/attnd_story.mp4 "$dest/$step.mp4" > /dev/null 2>&1 || true
+  # The same screen in dark mode (<step>.dark.png; the page shows it under prefers-color-scheme: dark).
+  if [ "${STORY_DARK:-1}" = 1 ]; then
+    sh_adb cmd uimode night yes
+    sleep 4
+    [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
+    "$ADB" exec-out screencap -p > "$dest/$step.dark.png" || rm -f "$dest/$step.dark.png"
+    sh_adb cmd uimode night no
+    sleep 2
+  fi
   if [ "$lock" = True ]; then unlock; restore_clock; fi
   echo "  $file ($(stat -c %s "$file") bytes, clock $clock)"
 }
