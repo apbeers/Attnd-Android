@@ -6,6 +6,9 @@
 #                Google reviews them, then they are live for everyone
 #   story on   → the "See it work" story captures instead (attnd-web docs/web/see-it-work-story.md): the states
 #                in attnd-web develop's home/story/apps.json → artifact "story-android"; NEVER uploads to Play
+#   screens on   → the platform graph's screens instead (attnd-web docs/system/platform-graph.md → Screens): every
+#                main screen in attnd-web develop's platform_admin/screens.json, light only, with its element boxes →
+#                artifact "screens-android" (90 days); attnd-web's deploy uses the newest successful one; NEVER uploads
 name: Store screenshots
 
 on:
@@ -23,9 +26,13 @@ on:
         description: See it work story captures instead (artifact story-android; never uploads to Play)
         type: boolean
         default: false
+      screens:
+        description: Platform graph screens instead (every main screen + element boxes, artifact screens-android; never uploads to Play)
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ inputs.story && 'story-android' || 'play-listing-media' }}
+  group: ${{ inputs.screens && 'screens-android' || (inputs.story && 'story-android' || 'play-listing-media') }}
   cancel-in-progress: false
 
 permissions:
@@ -33,15 +40,17 @@ permissions:
 
 env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
-  UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload && !inputs.story && 'true' || 'false' }}
+  UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload && !inputs.story && !inputs.screens && 'true' || 'false' }}
+  # Story or platform graph screens: the same story-state capture (scripts/ci/screenshots.sh STORY_PLAN), no store images.
+  CAPTURE_ONLY: ${{ (inputs.story || inputs.screens) && 'true' || 'false' }}
 
 jobs:
   listing:
-    name: ${{ inputs.story && 'See it work story captures (no upload)' || ((github.event_name == 'workflow_dispatch' && inputs.upload) && 'Screenshots & Play upload' || 'Screenshots (preview, no upload)') }}
+    name: ${{ inputs.screens && 'Platform graph screens (no upload)' || (inputs.story && 'See it work story captures (no upload)' || ((github.event_name == 'workflow_dispatch' && inputs.upload) && 'Screenshots & Play upload' || 'Screenshots (preview, no upload)')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Uploads use the production environment (its Play service account); previews use dev.
-    environment: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload && !inputs.story) && 'production' || 'dev' }}
+    environment: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload && !inputs.story && !inputs.screens) && 'production' || 'dev' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -97,7 +106,7 @@ jobs:
           rm -f signing.properties "$RUNNER_TEMP/upload.jks"
 
       - name: Story plan (attnd-web develop)
-        if: inputs.story
+        if: inputs.story && !inputs.screens
         run: |
           mkdir -p build
           curl -fsSL --retry 3 -o build/story-apps.json \
@@ -105,7 +114,7 @@ jobs:
           python3 -c 'import json; print(len(json.load(open("build/story-apps.json"))["android"]), "story captures")'
 
       - name: Story captures on the emulator
-        if: inputs.story
+        if: inputs.story && !inputs.screens
         env:
           SCREENSHOT_PACKAGE: com.arcu.attnd
           STORY_PLAN: build/story-apps.json
@@ -113,7 +122,7 @@ jobs:
         run: scripts/ci/screenshots.sh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Keep the story captures
-        if: always() && inputs.story
+        if: always() && inputs.story && !inputs.screens
         uses: actions/upload-artifact@v7
         with:
           name: story-android
@@ -123,21 +132,63 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Platform graph screens plan (attnd-web develop)
+        if: inputs.screens
+        run: |
+          mkdir -p build
+          curl -fsSL --retry 3 -o build/screens.json \
+            https://raw.githubusercontent.com/apbeers/Attnd-Web/develop/platform_admin/screens.json
+          python3 - build/screens.json build/screens-plan.json android <<'PY'
+          import json, sys
+          src, out, app = sys.argv[1:]
+          plan = [{'track': 'screens', 'step': p['id'], 'seconds': 3, **p[app]}
+                  for p in json.load(open(src))['pages'] if p.get(app)]
+          json.dump({app: plan}, open(out, 'w'), indent=1)
+          print(len(plan), 'screens:', ' '.join(e['step'] for e in plan))
+          PY
+
+      - name: Platform graph screens on the emulator
+        if: inputs.screens
+        env:
+          SCREENSHOT_PACKAGE: com.arcu.attnd
+          STORY_PLAN: build/screens-plan.json
+          STORY_OUT: build/screens/android
+          STORY_DARK: '0'
+          STORY_VIDEO: '0'
+          OUT: build/screenshots/raw
+        run: |
+          scripts/ci/screenshots.sh app/build/outputs/apk/debug/app-debug.apk
+          python3 - build/screens/android <<'PY'
+          import datetime, json, os, sys
+          info = {'app': 'android', 'sha': os.environ['GITHUB_SHA'], 'run': os.environ['GITHUB_RUN_ID'],
+                  'captured': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
+          json.dump(info, open(os.path.join(sys.argv[1], 'capture.json'), 'w'), indent=1)
+          PY
+
+      - name: Keep the platform graph screens
+        if: always() && inputs.screens
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens-android
+          path: build/screens/android
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Capture screenshots on the emulator
-        if: ${{ !inputs.story }}
+        if: env.CAPTURE_ONLY != 'true'
         env:
           SCREENSHOT_PACKAGE: com.arcu.attnd
         run: scripts/ci/screenshots.sh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Compose listing images
-        if: ${{ !inputs.story }}
+        if: env.CAPTURE_ONLY != 'true'
         run: |
           sudo apt-get install -y --no-install-recommends fonts-dejavu-core > /dev/null || true
           python scripts/ci/compose_screenshots.py --raw build/screenshots/raw --out build/store
           python scripts/ci/play_publish.py --listing store/en-US --images build/store --check
 
       - name: Listing images
-        if: always() && !inputs.story
+        if: always() && env.CAPTURE_ONLY != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: store-listing

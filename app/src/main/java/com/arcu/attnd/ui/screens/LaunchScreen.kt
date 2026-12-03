@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -150,7 +151,9 @@ fun LaunchScreen(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (code.isNotBlank()) onJoinCode(code) }),
                     trailingIcon = {
-                        IconButton(onClick = {
+                        // graph: reads lookup:event.event_code, lookup:event.name
+                        // graph: navigates home
+                        IconButton(modifier = Modifier.testTag("launch.scan"), onClick = {
                             cameraError = null
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                                 showScanner = true
@@ -159,7 +162,9 @@ fun LaunchScreen(
                             }
                         }) { Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR code") }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    // graph: reads lookup:event.event_code, lookup:event.name
+                    // graph: navigates home
+                    modifier = Modifier.fillMaxWidth().testTag("launch.code"),
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(
@@ -205,7 +210,11 @@ fun LaunchScreen(
                     Text("Nearby events", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(nearby.events, key = { it.event.id }) { item ->
-                            NearbyEventCard(item, enabled = !join.isJoining) { onJoinEvent(item.event) }
+                            // graph: reads nearby:results[].event.name, nearby:results[].event.start_time, nearby:results[].distance_miles
+                            // graph: navigates home
+                            Box(Modifier.testTag("launch.nearby")) {
+                                NearbyEventCard(item, enabled = !join.isJoining) { onJoinEvent(item.event) }
+                            }
                         }
                     }
                 }

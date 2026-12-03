@@ -4,8 +4,10 @@
     python3 scripts/ci/story_elements.py <ui.xml> <screenshot.png>  > <screenshot>.elements.json
 
 Prints [{"id", "x", "y", "w", "h"}] in percent of the screenshot (attnd-web docs/web/see-it-work-story.md): every
-node whose resource id is one of the app's story test tags (screenshot mode exposes test tags as resource ids:
-`home.<section>`, `map.card`), plus `live.activity` = the first notification row on the lock screen.
+node whose resource id is one of the app's element test tags (screenshot mode exposes test tags as resource ids:
+`<screen>.<element>` such as `home.<section>`, `map.card`, `schedule.row`; the platform graph's element ids,
+attnd-web docs/system/platform-graph.md), plus `live.activity` = the first notification row on the lock screen.
+Where several nodes share a tag (a list's rows) the first one in the dump (the top one) is kept.
 """
 import json
 import re
@@ -14,7 +16,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
-TAG = re.compile(r'^(home|map|schedule|assistant|live)\.[A-Za-z0-9_.-]+$')
+# A test tag: no package prefix (the app's own resource ids are `com.arcu.attnd:id/…`), `<screen>.<element>`.
+TAG = re.compile(r'^[a-z][a-z0-9-]*\.[A-Za-z0-9_.-]+$')
 
 
 def png_size(path):

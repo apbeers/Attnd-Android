@@ -338,7 +338,9 @@ story_capture() {  # track step screen clock opens location lock seconds [dark]
   args=(--es attnd_screenshot "$screen")
   [ "$clock" != - ] && args+=(--es attnd_story_clock "$clock")
   [ "$opens" != - ] && args+=(--es attnd_story_opens "$opens")
-  [ "$location" != - ] && args+=(--es attnd_screenshot_location "$location")
+  # `adb shell` joins its arguments into one command line for the device's shell: a place name with spaces
+  # ("Taco Row") must be quoted for it, or the app gets "Taco" and shows the Places list instead of the place.
+  [ "$location" != - ] && args+=(--es attnd_screenshot_location "'${location//\'/}'")
   if [ "$lock" = True ]; then
     sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
     [ "$clock" != - ] && LIVE_CLOCK=$clock set_clock
@@ -377,10 +379,12 @@ story_capture() {  # track step screen clock opens location lock seconds [dark]
   ui_dump > "$dest/$step.ui.xml"
   python3 "$(dirname "$0")/story_elements.py" "$dest/$step.ui.xml" "$file" > "$dest/$step.elements.json" || rm -f "$dest/$step.elements.json"
   rm -f "$dest/$step.ui.xml"
-  # A few seconds of the screen as it is, for the clips.
-  sh_adb rm -f /sdcard/attnd_story.mp4 || true
-  "$ADB" shell screenrecord --time-limit "${seconds%.*}" /sdcard/attnd_story.mp4 > /dev/null 2>&1 || true
-  "$ADB" pull /sdcard/attnd_story.mp4 "$dest/$step.mp4" > /dev/null 2>&1 || true
+  # A few seconds of the screen as it is, for the clips (STORY_VIDEO=0: none, the platform graph's screens).
+  if [ "${STORY_VIDEO:-1}" = 1 ]; then
+    sh_adb rm -f /sdcard/attnd_story.mp4 || true
+    "$ADB" shell screenrecord --time-limit "${seconds%.*}" /sdcard/attnd_story.mp4 > /dev/null 2>&1 || true
+    "$ADB" pull /sdcard/attnd_story.mp4 "$dest/$step.mp4" > /dev/null 2>&1 || true
+  fi
   if [ "$lock" = True ]; then unlock; restore_clock; fi
   echo "  $file ($(stat -c %s "$file") bytes, clock $clock)"
 }

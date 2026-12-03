@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -128,7 +129,10 @@ fun LocationDetail(
         val detail = DetailHost(bundle, place = location, onScheduleItem = onScheduleItemClick)
         val subject = EntityRef(RefKind.LOCATION, location.id)
         DetailSections(sections, LayoutScreen.PLACE_DETAIL) { section ->
-            ScreenComponentView(ComponentCatalogue.component(section, subject, LayoutScreen.PLACE_DETAIL), detail = detail)
+            // "See it work" / platform graph: the section's box in screenshot captures.
+            Box(Modifier.testTag("location.${section.type}")) {
+                ScreenComponentView(ComponentCatalogue.component(section, subject, LayoutScreen.PLACE_DETAIL), detail = detail)
+            }
         }
     }
 }

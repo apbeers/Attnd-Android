@@ -404,7 +404,8 @@ fun EventMap(
             ) { Text("Map preview") }
         } else {
             GoogleMap(
-                modifier = Modifier.fillMaxSize(),
+                // graph: reads locations[].latitude, locations[].longitude, locations[].name, schedule[].location_id, schedule[].start_time
+                modifier = Modifier.fillMaxSize().testTag("map.map"),
                 cameraPositionState = cameraPositionState,
                 contentPadding = contentPadding,
                 properties = MapProperties(
@@ -646,6 +647,8 @@ private fun SelectedLocationCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // graph: reads locations[].name, locations[].category, locations[].image_url
+    // graph: navigates location
     ElevatedCard(modifier.testTag("map.card")) {
         Column(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

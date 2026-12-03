@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -236,7 +237,8 @@ fun ScheduleList(
                             HorizontalDivider()
                         }
                         items(mineRows, key = { "mine-${it.id}" }) { row ->
-                            Box(Modifier.alpha(if (row.ended) 0.5f else 1f)) {
+                            // graph: reads schedule[].name, schedule[].start_time, schedule[].end_time, schedule[].location_name, locations[].name
+                            Box(Modifier.alpha(if (row.ended) 0.5f else 1f).testTag("schedule.mine")) {
                                 when (row.entry.kind) {
                                     ScheduleEntryKind.ITEM -> bundle.scheduleItem(row.entry.id)?.let { item ->
                                         ScheduleRow(
@@ -291,16 +293,20 @@ fun ScheduleList(
                     sections.forEach { section ->
                         if (section.title.isNotEmpty()) item(key = "h-${section.key}") { SectionHeader(section.title) }
                         items(section.items, key = { "${section.key}-${it.id}" }) { item ->
-                            ScheduleRow(
-                                item = item,
-                                location = bundle.location(item.locationId),
-                                zone = zone,
-                                now = now,
-                                showLocation = style != ScheduleStyle.BY_LOCATION,
-                                selected = item.id == selectedId,
-                                onClick = { onItemClick(item.id) },
-                                onLongClick = { peek = item.id },
-                            )
+                            // graph: reads schedule[].name, schedule[].start_time, schedule[].end_time, schedule[].location_name, schedule[].tags
+                            // graph: navigates item
+                            Box(Modifier.testTag("schedule.row")) {
+                                ScheduleRow(
+                                    item = item,
+                                    location = bundle.location(item.locationId),
+                                    zone = zone,
+                                    now = now,
+                                    showLocation = style != ScheduleStyle.BY_LOCATION,
+                                    selected = item.id == selectedId,
+                                    onClick = { onItemClick(item.id) },
+                                    onLongClick = { peek = item.id },
+                                )
+                            }
                             HorizontalDivider()
                         }
                     }

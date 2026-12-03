@@ -365,6 +365,9 @@ private fun EventShell(state: AppUiState, bundle: EventBundle, viewModel: EventV
     val selected = state.selectedEventTab
     val onHome = selected == EventTab.HOME
 
+    // graph: element tabs
+    // graph: reads display.tabs, display.default_tab
+    // graph: navigates home, map, locations, schedule, updates
     NavigationSuiteScaffold(
         navigationSuiteType = navType,
         navigationItems = {

@@ -90,6 +90,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -406,7 +407,11 @@ private fun ChatTurn(controller: AssistantController, turn: AssistantTurnUi, sta
             onConfirm = { index, yes -> controller.answer(turn.id, index, yes) },
         )
         turn.blocks.forEachIndexed { index, block ->
-            if (block !is AssistantBlock.Chips) AssistantBlockView(block, index, controls)
+            if (block !is AssistantBlock.Chips) {
+                // graph: renders android:screen:AssistantBlockView
+                // graph: reads schedule[].name, schedule[].start_time, locations[].name, plan_suggestions[].text
+                Box(if (index == 0) Modifier.testTag("assistant.answer") else Modifier) { AssistantBlockView(block, index, controls) }
+            }
         }
         // Chips of earlier turns stay where they were (only the last turn's move above the composer).
         if (!last) turn.blocks.filterIsInstance<AssistantBlock.Chips>().lastOrNull()?.let { AssistantBlockView(it, turn.blocks.indexOf(it), controls) }
@@ -423,7 +428,7 @@ private fun Bubble(text: String) {
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 520.dp).padding(start = 48.dp),
+            modifier = Modifier.widthIn(max = 520.dp).padding(start = 48.dp).testTag("assistant.question"),
         ) {
             Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
         }
@@ -503,7 +508,8 @@ private fun ProposalCard(controller: AssistantController, proposal: PlanProposal
     val perOption = proposal.options.size > 1 && (proposal.kind == ProposalKind.ADD || proposal.kind == ProposalKind.REPLACE)
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        // graph: reads schedule[].name, schedule[].start_time, locations[].name
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("assistant.proposal"),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -713,7 +719,7 @@ private fun Composer(
         }
     }
 
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().testTag("assistant.input")) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,

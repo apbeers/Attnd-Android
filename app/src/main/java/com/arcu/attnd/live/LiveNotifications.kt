@@ -116,6 +116,8 @@ object LiveNotifications {
         // API-023: the theme's light primary, else accent_color, else the brand; urgent stays red.
         val accent = LiveTheme.accent(bundle.event.theme, bundle.display.accentColor) ?: context.getColor(R.color.attnd_primary)
         val isUrgent = state.mode == LiveMode.URGENT && urgent != null
+        // graph: element live.activity
+        // graph: reads live_activity.follows, live_activity.location_id, live_activity.stale_text, schedule[].name, schedule[].start_time, locations[].name
         val builder = NotificationCompat.Builder(context, if (screenshot) CHANNEL_SCREENSHOT else CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_attnd)
             .setColor(if (isUrgent) context.getColor(R.color.live_urgent) else accent)
