@@ -295,9 +295,10 @@ class Adb:
         self.sh('input', 'swipe', 540, int(h * 0.30), 540, int(h * 0.75), 450)
         time.sleep(3)
 
-    def scroll(self, screen):
+    def scroll(self, screen, up=False):
         h = screen.height
-        self.sh('input', 'swipe', 540, int(h * 0.70), 540, int(h * 0.35), 400)
+        y1, y2 = (int(h * 0.35), int(h * 0.70)) if up else (int(h * 0.70), int(h * 0.35))
+        self.sh('input', 'swipe', 540, y1, 540, y2, 400)
         time.sleep(1)
 
     def back(self):
@@ -482,7 +483,7 @@ class DryPhone:
                 fresh = next((x for x in rows if x['id'] == item['id']), None)
                 self.detail = (kind, fresh) if fresh else None
 
-    def scroll(self, screen):
+    def scroll(self, screen, up=False):
         pass
 
     def back(self):

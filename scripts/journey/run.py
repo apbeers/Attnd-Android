@@ -43,6 +43,7 @@ from runapi import PARTICIPANT, AttendeeApi, Recorder, RunApi, Skip  # noqa: E40
 
 CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a pull to refresh within this
 JOIN_TIMEOUT = 90
+LIST_SCROLLS = 6  # swipes through a list without a search field (about 25 place cards on a phone)
 CONSOLE_STEPS = ('console.place_add_draft', 'console.place_publish', 'console.place_edit_and_pin',
                  'console.place_hide', 'console.place_delete', 'console.item_add_edit', 'console.item_hide_delete',
                  'console.existing_item_time', 'console.theme', 'console.tabs', 'console.ask_attnd',
@@ -118,6 +119,8 @@ class Participant:
 
     def refresh(self, label):
         s = self.cleared(self.tab(label))
+        for _ in range(LIST_SCROLLS):  # back to the list's top (a check may have scrolled it): a pull only refreshes there
+            self.phone.scroll(s, up=True)
         self.phone.pull_to_refresh(s)
         return self.screen()
 
@@ -306,11 +309,13 @@ class Participant:
 
     # -- 4. the console's edits ----------------------------------------------
     def place_shown(self, name):
-        s = self.shows('Places', 'Search locations', name, scrolls=0)
+        # An event without search (`display.enable_search: false`, the automatic preset for small events) shows the
+        # whole list: a new place can be below the fold (cards are tall), so the list is scrolled through.
+        s = self.shows('Places', 'Search locations', name, scrolls=LIST_SCROLLS)
         return s
 
     def item_row(self, name):
-        return self.shows('Schedule', 'Search schedule', name, scrolls=0)
+        return self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
 
     def check(self, step, detail):
         """One web console step the app must show; raises AssertionError (failed) or Skip."""
