@@ -107,14 +107,23 @@ class Participant:
         self.phone.tap(node)
         return self.screen()
 
+    def cleared(self, s):
+        """The screen with its search field emptied: a typed query hides the field's placeholder (the field's only
+        label) and keeps filtering the list, and an emptied list can't be pulled to refresh."""
+        node = s.find('Clear search', desc_only=True)
+        if node is None:
+            return s
+        self.phone.tap(node)
+        return self.screen()
+
     def refresh(self, label):
-        s = self.tab(label)
+        s = self.cleared(self.tab(label))
         self.phone.pull_to_refresh(s)
         return self.screen()
 
     def search(self, label, field, text):
         """The tab's search field (Places, Schedule), else the list as it is (scrolled a few times)."""
-        s = self.tab(label)
+        s = self.cleared(self.tab(label))
         node = s.find(field, exact=True) or s.find(field)
         if node is None:
             return s
@@ -131,7 +140,7 @@ class Participant:
             s = self.screen()
         return s if (s.find(name, exact=True) or s.has(name)) else None
 
-    def eventually(self, what, check, tab='Home', timeout=CHECK_TIMEOUT, every=8):
+    def eventually(self, what, check, tab='Home', timeout=CHECK_TIMEOUT, every=5):
         """Check, pull `tab` to refresh, check again until it holds (the app may not have fetched the change yet)."""
         started, last = time.monotonic(), None
         while True:
@@ -145,7 +154,8 @@ class Participant:
                 if isinstance(last, Skip):
                     raise last
                 raise AssertionError(f'{what}: not in the app after {timeout} s' + (f' ({last})' if last else ''))
-            self.refresh(tab if self.screen().nav(tab) else 'Home')
+            s = self.screen()  # a missing tab: Schedule's list refreshes the whole bundle as well (Home may not scroll)
+            self.refresh(tab if s.nav(tab) else 'Schedule' if s.nav('Schedule') else 'Home')
             time.sleep(every)
 
     def fresh_join(self, way):
@@ -158,13 +168,18 @@ class Participant:
             self.fresh_join('link')
             facts['handler'] = self.phone.resolve(links['universal'])
             facts['app_links'] = getattr(self.phone, 'links', '')
-            opened = facts['handler'].startswith(self.phone.package + '/') and self.phone.view(links['universal'])
+            # What a tap does decides it (`pm resolve-activity` can name the chooser for a domain the user approved).
+            opener = getattr(self.phone, 'open_link', None)
+            facts['opened_by'] = opener(links['universal']) if opener else facts['handler']
             facts['via'] = 'app link'
-            if not opened:  # the link isn't the app's: say so, then open it in the app to check the rest
-                facts['via'] = 'package (the link did not resolve to the app)'
+            if not facts['opened_by'].startswith(self.phone.package + '/'):  # say so, then open it in the app
+                facts['via'] = 'package (the link did not open the app)'
+                if opener:  # a chooser or browser is in front
+                    self.phone.sh('input', 'keyevent', 'KEYCODE_HOME', check=False)
                 assert self.phone.view(links['universal'], self.phone.package), 'the app does not take the link'
                 self.joined()
-                raise AssertionError(f'{links["universal"]} resolves to {facts["handler"] or "nothing"}, not the app')
+                raise AssertionError(f'{links["universal"]} opens {facts["opened_by"] or "nothing"} (resolves to '
+                                     f'{facts["handler"] or "nothing"}), not the app')
             self.joined()
         with self.rec.step('app.join.open_in_app') as facts:
             uri = (links.get('open_in_app') or {}).get('android') or ''

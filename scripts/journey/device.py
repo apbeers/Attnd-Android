@@ -212,7 +212,10 @@ class Adb:
         self.sh('pm', 'set-app-links-user-selection', '--user', '0', '--package', self.package, 'true',
                 'dev.attnd.app', check=False)
         out = self.sh('pm', 'get-app-links', self.package, check=False)
-        return ' '.join(line.strip() for line in out.splitlines() if 'dev.attnd.app' in line)[:200]
+        out += self.sh('pm', 'get-app-links', '--user', '0', self.package, check=False)
+        state = ' '.join(line.strip() for line in out.splitlines() if 'dev.attnd.app' in line or 'Selection' in line)
+        print(f'  app links: {state[:300] or out.strip()[:300]}', flush=True)
+        return state[:200]
 
     def fresh(self, device_id):
         """A first launch: the app's data cleared, permissions granted (no system dialogs), and the CI device id
@@ -245,10 +248,17 @@ class Adb:
         return out[-1].strip() if out and '/' in out[-1] else ''
 
     def view(self, url, package=None):
+        return bool(self.open_link(url, package))
+
+    def open_link(self, url, package=None):
+        """`am start -W` a browsable VIEW of `url` (as a tap on the link): the activity that opened it, or ''."""
         args = ['am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE',
                 '-d', url] + (['-p', package] if package else [])
         out = self.sh(*args, check=False)
-        return 'Error' not in out and 'unable to resolve' not in out.lower()
+        if 'Error' in out or 'unable to resolve' in out.lower():
+            return ''
+        m = re.search(r'^Activity: (\S+)', out, re.M)
+        return m.group(1) if m else 'unknown'
 
     def start_uri(self, uri):
         """`am start <intent: URI>`: what Chrome does with an `intent://…#Intent;…;end` link."""
