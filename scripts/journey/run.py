@@ -153,7 +153,9 @@ class Participant:
             if time.monotonic() - started > timeout:
                 if isinstance(last, Skip):
                     raise last
-                raise AssertionError(f'{what}: not in the app after {timeout} s' + (f' ({last})' if last else ''))
+                shown = ' | '.join(self.screen().texts()[:30])  # the artifact's screenshot shows it too
+                raise AssertionError(f'{what}: not in the app after {timeout} s' + (f' ({last})' if last else '') +
+                                     f'; the screen shows: {shown}')
             s = self.screen()  # a missing tab: Schedule's list refreshes the whole bundle as well (Home may not scroll)
             self.refresh(tab if s.nav(tab) else 'Schedule' if s.nav('Schedule') else 'Home')
             time.sleep(every)
