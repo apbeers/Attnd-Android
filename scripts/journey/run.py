@@ -315,7 +315,20 @@ class Participant:
         return s
 
     def item_row(self, name):
-        return self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
+        s = self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
+        if s:
+            return s
+        # An item that started earlier today sits behind "Show past" (the web moves the event's first item by 15 min,
+        # often still in the past): open it once and look again.
+        s = self.cleared(self.tab('Schedule'))
+        for _ in range(LIST_SCROLLS):
+            node = s.find('Show past')
+            if node is not None:
+                self.phone.tap(node)
+                return self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
+            self.phone.scroll(s, up=True)
+            s = self.screen()
+        return None
 
     def check(self, step, detail):
         """One web console step the app must show; raises AssertionError (failed) or Skip."""
