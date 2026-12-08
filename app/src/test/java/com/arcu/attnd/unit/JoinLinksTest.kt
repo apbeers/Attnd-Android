@@ -24,6 +24,17 @@ class JoinLinksTest {
     }
 
     @Test
+    fun parseJoinCode_readsLinksInAnyCase() {
+        // A capitalising code field or an all-caps QR code (attnd-web docs/system/auth-and-links.md → Join links).
+        assertEquals("E1NKJKMI", JoinLinks.parseJoinCode("HTTPS://dev.attnd.app/JOIN/E1NKJKMI/"))
+        assertEquals("FWFM2026", JoinLinks.parseJoinCode("HTTPS://ATTND.APP/JOIN/FWFM2026/"))
+        assertEquals("fwfm2026", JoinLinks.parseJoinCode("https://WWW.Attnd.App/Join/fwfm2026"))
+        assertEquals("tok", JoinLinks.previewToken("HTTPS://DEV.ATTND.APP/JOIN/FWFM2026/?preview=tok"))
+        assertNull(JoinLinks.parseJoinCode("HTTPS://EXAMPLE.COM/JOIN/FWFM2026/"))
+        assertNull(JoinLinks.parseJoinCode("HTTPS://ATTND.APP/EVENTS/FWFM2026/"))
+    }
+
+    @Test
     fun parseJoinCode_rejectsOtherUrls() {
         assertNull(JoinLinks.parseJoinCode("https://example.com/join/FWFM2026/"))
         assertNull(JoinLinks.parseJoinCode("https://staging.attnd.app/join/FWFM2026/"))

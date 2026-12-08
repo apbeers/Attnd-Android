@@ -10,8 +10,10 @@ object JoinLinks {
     /**
      * Extracts the event code from `https://attnd.app/join/<code>/` or the dev server's
      * `https://dev.attnd.app/join/<code>/` ([PlanShare.LINK_HOSTS], with or without `www.`, trailing slash,
-     * query or fragment): a dev event's QR codes and links name the dev server, as on iOS. A bare code (no
-     * scheme, no slash) is returned trimmed. Returns null for any other URL.
+     * query or fragment): a dev event's QR codes and links name the dev server, as on iOS. The scheme, host and
+     * `join` segment are read in any case (an all-caps QR code, or a link typed into the code field, which
+     * capitalises); the code is kept as written (the server looks it up in any case). A bare code (no scheme, no
+     * slash) is returned trimmed. Returns null for any other URL.
      */
     fun parseJoinCode(raw: String?): String? {
         val value = raw?.trim().orEmpty()
@@ -26,7 +28,7 @@ object JoinLinks {
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         if (host !in PlanShare.LINK_HOSTS) return null
         val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
-        if (segments.size < 2 || segments[0] != "join") return null
+        if (segments.size < 2 || !segments[0].equals("join", ignoreCase = true)) return null
         // URI.path is already percent-decoded.
         return segments[1].trim().takeIf { it.isNotEmpty() }
     }
