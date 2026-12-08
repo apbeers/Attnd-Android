@@ -8,6 +8,8 @@ paths:
   - "app/src/main/java/com/arcu/attnd/data/PreviewPoller.kt"
   - "app/src/main/java/com/arcu/attnd/push/**"
   - "app/src/main/java/com/arcu/attnd/domain/JoinLinks.kt"
+  - "app/src/debug/AndroidManifest.xml"
+  - "app/src/dev/AndroidManifest.xml"
   - "app/src/main/java/com/arcu/attnd/domain/JoinErrors.kt"
   - "app/src/main/java/com/arcu/attnd/domain/LiveUpdates.kt"
   - "app/src/main/java/com/arcu/attnd/domain/PreviewPhone.kt"

@@ -18,11 +18,15 @@ class JoinLinksTest {
         assertEquals("FWFM2026", JoinLinks.parseJoinCode("attnd.app/join/FWFM2026/"))
         assertEquals("A B", JoinLinks.parseJoinCode("https://attnd.app/join/A%20B/"))
         assertEquals("FWFM2026", JoinLinks.parseJoinCode("  FWFM2026 "))
+        // A dev event's links name the dev server (attnd-web attnd/links.py), as iOS reads them.
+        assertEquals("FWFM2026", JoinLinks.parseJoinCode("https://dev.attnd.app/join/FWFM2026/"))
+        assertEquals("tok", JoinLinks.previewToken("https://dev.attnd.app/join/FWFM2026/?preview=tok"))
     }
 
     @Test
     fun parseJoinCode_rejectsOtherUrls() {
         assertNull(JoinLinks.parseJoinCode("https://example.com/join/FWFM2026/"))
+        assertNull(JoinLinks.parseJoinCode("https://staging.attnd.app/join/FWFM2026/"))
         assertNull(JoinLinks.parseJoinCode("https://attnd.app/events/FWFM2026/"))
         assertNull(JoinLinks.parseJoinCode("https://attnd.app/join/"))
         assertNull(JoinLinks.parseJoinCode(""))

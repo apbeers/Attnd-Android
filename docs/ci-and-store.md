@@ -74,6 +74,24 @@ Two **manual-only** workflows (they never run with normal builds), plus the rele
 - **Managed publishing is off**: changes Google approves (releases, listing text, images) go live on their own. With it on, approved changes wait for **Publish** in Play Console (Publishing overview), which the API can't press. The CI service account has release and **Manage store presence** permissions.
 - Python for CI scripts runs in a venv (Pillow, `pyjwt[crypto]`); `__pycache__/` is git-ignored.
 
+## Customer journey: the Android participant (`scripts/journey/`)
+
+attnd-web's **Customer journey** workflow (`journey.yml`, by hand only, dev only; attnd-web `docs/system/journey.md`) runs this app as an attendee of the same run as its web participant: its `android` job checks out this repo at the `android_ref` input, builds `assembleDebug` against dev.attnd.app (dev's static key from the dev Heroku config, never a secret of this repo; no Maps key, so the map has no tiles; no `google-services.json`, so no FCM), boots a headless emulator (`scripts/journey/emulator.sh`: the same KVM, system libraries, plain `sdkmanager` / `avdmanager` as `screenshots.sh`, `google_apis` API 37, a Pixel profile) and runs `scripts/journey/run.py` (Python standard library; the run key stays on the runner, never on the phone). Nothing runs in this repo's own Actions.
+
+| Step | What the participant does |
+|---|---|
+| `app.install`, `app.wait_event` | Installs the APK, animations off, dev.attnd.app's links allowed for the app (`pm set-app-links-user-selection`: a debug build can't be verified); waits for the run's event (the web names it after `org.publish`; 45 min at most, or stops when that step failed) |
+| `app.join.universal`, `.open_in_app`, `.scheme`, `.qr`, `.preview` | Each from a first launch (`pm clear`, permissions granted so no system dialog, the CI device id `<device_prefix>android-<way>` written to `attnd_device.xml` with `run-as` before the app starts): the universal link must resolve to the app (`pm resolve-activity`) and open the run's event; the console's intent:// "Open in Attnd" link (its package swapped for the debug one); `attnd://` is **skipped** (Android registers no scheme); the QR's payload typed into the launch screen's code field (the scanner's own path; the camera isn't driven); the owner's preview link shows "Instant updates on" |
+| `app.join`, `app.home`, `.map`, `.places`, `.place_detail`, `.schedule`, `.heart`, `.my_schedule`, `.updates` | The attendee (`<device_prefix>android`) via the universal link; each tab by its bottom-bar label, a place and an item found with the tab's search field, the heart filled ("In my schedule"), My schedule listing it, Updates showing the sent updates (truth from the attendees' API with `<device_prefix>android-api`) |
+| `app.push` | **Skipped**: no Firebase config in this build and the server never pushes to `ci-journey-` devices (live pushes: phase 4) |
+| `app.ready` | The web participant waits for it before its console edits |
+| `console.*` (14 steps) | For each web console step marked `done` (its detail names the place, item, local time, title, colour), a pull to refresh and the check within 120 s: the draft place absent, then present, its new description, hidden, deleted; the item at its new event-local time (`3:45` or `15:45`), gone; another item's moved time; the theme's primary on Home (pixels of the screenshot: not seen is skipped, never failed); the Places tab gone; the chat's words on the place; the update sent now and the urgent one in Updates (and on Home as a fact), the scheduled one absent |
+| `participant.done` | Posted last whatever happened (`done` or `failed`); the web participant waits for it before `after.health` |
+
+Each step posts `reached` then `done` / `failed` / `skipped` as participant `android` (same step names as the web's), with a screenshot (`screens/NN-<step>.png`), and the job keeps `journey-android-<run>` (14 days): screens/, results.json, summary.md (also the step summary), logcat.txt and emulator.log. Screens are read with `uiautomator dump` (texts and content descriptions; the bottom bar's labels are the texts in the last 10 % of the screen), tapped with `input tap`, typed with `input text`.
+
+**Dry run** (`JOURNEY_DRY=1`, where no emulator runs, e.g. a cloud sandbox without KVM): no adb; a stand-in phone joins with the same links and device ids through the attendees' API and shows the bundle's texts, so the flow, the run protocol and the checks' logic run against a real run; it proves nothing about the app's screens. From a shell: `JOURNEY_SERVER=https://dev.attnd.app JOURNEY_CI_KEY=… ATTND_API_KEY=… JOURNEY_RUN=<run> python3 scripts/journey/run.py <apk>` next to attnd-web's `journey/web/run.py` with `JOURNEY_APPS=android` and the same `JOURNEY_RUN`.
+
 ## Release
 
 See `docs/release-setup.md` for Play Store upload instructions.

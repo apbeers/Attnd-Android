@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dev build talks to the dev server, whose events' join and shared-plan links are https://dev.attnd.app/...
+     (attnd-web attnd/links.py): this filter is merged into MainActivity next to main's attnd.app one, so those
+     links open the app here too (docs/api-and-push.md → App Links). Release builds never have it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.arcu.attnd.MainActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="dev.attnd.app" />
+                <data android:pathPrefix="/join/" />
+                <data android:pathPrefix="/p/" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

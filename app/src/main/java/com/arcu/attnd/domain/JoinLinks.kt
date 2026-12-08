@@ -7,12 +7,11 @@ import java.nio.charset.StandardCharsets
 /** Parsing of the ways an event code reaches the app: App Links, QR codes and the Play install referrer. */
 object JoinLinks {
 
-    private const val HOST = "attnd.app"
-
     /**
-     * Extracts the event code from `https://attnd.app/join/<code>/` (with or without `www.`,
-     * trailing slash, query or fragment). A bare code (no scheme, no slash) is returned trimmed.
-     * Returns null for any other URL.
+     * Extracts the event code from `https://attnd.app/join/<code>/` or the dev server's
+     * `https://dev.attnd.app/join/<code>/` ([PlanShare.LINK_HOSTS], with or without `www.`, trailing slash,
+     * query or fragment): a dev event's QR codes and links name the dev server, as on iOS. A bare code (no
+     * scheme, no slash) is returned trimmed. Returns null for any other URL.
      */
     fun parseJoinCode(raw: String?): String? {
         val value = raw?.trim().orEmpty()
@@ -25,7 +24,7 @@ object JoinLinks {
             return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-        if (host != HOST) return null
+        if (host !in PlanShare.LINK_HOSTS) return null
         val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
         if (segments.size < 2 || segments[0] != "join") return null
         // URI.path is already percent-decoded.

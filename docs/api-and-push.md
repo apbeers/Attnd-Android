@@ -11,6 +11,8 @@ owns:
   - "app/src/main/java/com/arcu/attnd/data/PreviewPoller.kt"
   - "app/src/main/java/com/arcu/attnd/push/**"
   - "app/src/main/java/com/arcu/attnd/domain/JoinLinks.kt"
+  - "app/src/debug/AndroidManifest.xml"
+  - "app/src/dev/AndroidManifest.xml"
   - "app/src/main/java/com/arcu/attnd/domain/JoinErrors.kt"
   - "app/src/main/java/com/arcu/attnd/domain/LiveUpdates.kt"
   - "app/src/main/java/com/arcu/attnd/domain/PreviewPhone.kt"
@@ -80,4 +82,5 @@ Without `google-services.json` the build still succeeds; the plugin isn't applie
 ## Deep Linking
 
 - **App Links**: `https://attnd.app/join/<code>/` opens the app (`/.well-known/assetlinks.json` is served by attnd-web). `MainActivity` hands the code to the ViewModel, which looks it up, leaves any current event and joins the new one. Shared plans `https://attnd.app/p/<code>/<payload>` (API-015, same filter) join the event and show the plan in the assistant.
+- **Dev links**: the dev server's events link to `https://dev.attnd.app/join/<code>/` and `/p/…` (attnd-web `attnd/links.py`). The `debug` and `dev` builds (both talk to dev) add that host's filter to `MainActivity` (`app/src/debug/AndroidManifest.xml`, `app/src/dev/AndroidManifest.xml`; release builds never have it); dev's assetlinks.json names `com.arcu.attnd`, so the `dev` build verifies, and a `debug` build (`.debug`, debug key) opens them once the user (or the customer journey: `pm set-app-links-user-selection`) allows the domain. `JoinLinks.parseJoinCode` reads both hosts (`PlanShare.LINK_HOSTS`, as iOS reads any host's `/join/` path), so a dev QR code or pasted dev link joins too. There is no `attnd://` scheme on Android: the website's "Open in Attnd" button is Chrome's `intent://…;package=…;end` link (attnd-web `open_in_app_links`).
 - **First install via QR → Play Store**: on first launch with no event, the Play Install Referrer (`event_code=<code>`) is read once and the app joins directly, skipping the home screen.
