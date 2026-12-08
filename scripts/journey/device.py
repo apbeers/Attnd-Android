@@ -299,6 +299,13 @@ class Adb:
         h = screen.height
         y1, y2 = (int(h * 0.35), int(h * 0.70)) if up else (int(h * 0.70), int(h * 0.35))
         self.sh('input', 'swipe', 540, y1, 540, y2, 400)
+        time.sleep(0.8)
+
+    def to_top(self, screen):
+        """Back to a list's top: three quick flings up (each travels several screens; one at the top does nothing)."""
+        h = screen.height
+        for _ in range(3):
+            self.sh('input', 'swipe', 540, int(h * 0.30), 540, int(h * 0.80), 60)
         time.sleep(1)
 
     def back(self):
@@ -484,6 +491,9 @@ class DryPhone:
                 self.detail = (kind, fresh) if fresh else None
 
     def scroll(self, screen, up=False):
+        pass
+
+    def to_top(self, screen):
         pass
 
     def back(self):

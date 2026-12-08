@@ -43,7 +43,8 @@ from runapi import AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
 
 CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a pull to refresh within this
 JOIN_TIMEOUT = 90
-LIST_SCROLLS = 6  # swipes through a list without a search field (about 25 place cards on a phone)
+LIST_SCROLLS = 8  # at most this many swipes through a list without a search field (a look stops at the list's end)
+CHECK_EVERY = 2  # seconds between looks (each look starts with a pull to refresh, which waits for the fetch)
 CONSOLE_STEPS = ('console.place_add_draft', 'console.place_publish', 'console.place_edit_and_pin',
                  'console.place_hide', 'console.place_delete', 'console.item_add_edit', 'console.item_hide_delete',
                  'console.existing_item_time', 'console.theme', 'console.tabs', 'console.ask_attnd',
@@ -119,8 +120,7 @@ class Participant:
 
     def refresh(self, label):
         s = self.cleared(self.tab(label))
-        for _ in range(LIST_SCROLLS):  # back to the list's top (a check may have scrolled it): a pull only refreshes there
-            self.phone.scroll(s, up=True)
+        self.phone.to_top(s)  # a check may have scrolled the list: a pull only refreshes at its top
         self.phone.pull_to_refresh(s)
         return self.screen()
 
@@ -135,17 +135,23 @@ class Participant:
         return self.screen()
 
     def shows(self, label, field, name, *, scrolls=4):
+        """The screen showing `name` in the tab's list (searched, else scrolled through until the list ends), or None."""
         s = self.search(label, field, name)
         for _ in range(scrolls):
             if s.find(name, exact=True) or s.has(name) or s.find(field) is not None:
                 break
+            seen = s.texts()
             self.phone.scroll(s)
             s = self.screen()
+            if s.texts() == seen:  # the list's end: a swipe moved nothing
+                break
         return s if (s.find(name, exact=True) or s.has(name)) else None
 
-    def eventually(self, what, check, tab='Home', timeout=CHECK_TIMEOUT, every=5):
-        """Check, pull `tab` to refresh, check again until it holds (the app may not have fetched the change yet)."""
+    def eventually(self, what, check, tab='Home', timeout=CHECK_TIMEOUT, every=CHECK_EVERY):
+        """Pull `tab` to refresh, check, again until it holds. The web marks a step done once the attendees' bundle has
+        the change, so the first look follows a refresh (a look before it only finds the old screen)."""
         started, last = time.monotonic(), None
+        self.refresh_any(tab)
         while True:
             try:
                 result = check()
@@ -159,9 +165,16 @@ class Participant:
                 shown = ' | '.join(self.screen().texts()[:30])  # the artifact's screenshot shows it too
                 raise AssertionError(f'{what}: not in the app after {timeout} s' + (f' ({last})' if last else '') +
                                      f'; the screen shows: {shown}')
-            s = self.screen()  # a missing tab: Schedule's list refreshes the whole bundle as well (Home may not scroll)
-            self.refresh(tab if s.nav(tab) else 'Schedule' if s.nav('Schedule') else 'Home')
             time.sleep(every)
+            self.refresh_any(tab)
+
+    def refresh_any(self, tab):
+        """Pull `tab` to refresh, or Schedule / Home when it's gone (each list refreshes the whole bundle)."""
+        s = self.screen()
+        if s.find('Back', desc_only=True):  # a detail is open: its list's tab bar shows after going back
+            self.phone.back()
+            s = self.screen()
+        self.refresh(tab if s.nav(tab) else 'Schedule' if s.nav('Schedule') else 'Home')
 
     def fresh_join(self, way):
         self.phone.fresh(f'{self.prefix}android-{way}')
@@ -321,14 +334,13 @@ class Participant:
         # An item that started earlier today sits behind "Show past" (the web moves the event's first item by 15 min,
         # often still in the past): open it once and look again.
         s = self.cleared(self.tab('Schedule'))
-        for _ in range(LIST_SCROLLS):
-            node = s.find('Show past')
-            if node is not None:
-                self.phone.tap(node)
-                return self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
-            self.phone.scroll(s, up=True)
-            s = self.screen()
-        return None
+        self.phone.to_top(s)
+        s = self.screen()
+        node = s.find('Show past')
+        if node is None:
+            return None
+        self.phone.tap(node)
+        return self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
 
     def check(self, step, detail):
         """One web console step the app must show; raises AssertionError (failed) or Skip."""

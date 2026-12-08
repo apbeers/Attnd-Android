@@ -38,16 +38,27 @@ boot() {
     return 1
   fi
   if [ -n "${CI:-}" ] && command -v apt-get > /dev/null; then
-    sudo apt-get update -qq > /dev/null || true
+    # Only what the runner image lacks (usually nothing: then no apt at all, which took ~30 s for 11 installs).
+    MISSING=()
     for pkg in libpulse0 libnss3 libgl1 libxkbfile1 libxcursor1 libxdamage1 libxcomposite1 libxi6 libxtst6 libxrandr2 \
                libasound2t64; do
-      sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" \
-        > /dev/null || echo "::warning::could not install $pkg" >&2
+      dpkg -s "$pkg" > /dev/null 2>&1 || MISSING+=("$pkg")
     done
+    if [ ${#MISSING[@]} -gt 0 ]; then
+      echo "apt: ${MISSING[*]}"
+      sudo apt-get update -qq > /dev/null || true
+      for pkg in "${MISSING[@]}"; do
+        sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" \
+          > /dev/null || echo "::warning::could not install $pkg" >&2
+      done
+    fi
   fi
+  echo "$(date +%T) system libraries ready"
 
   yes 2> /dev/null | "$SDKMANAGER" --licenses > /dev/null || true
+  # Only what's missing is fetched: journey.yml restores the system image and the emulator from the Actions cache.
   "$SDKMANAGER" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
+  echo "$(date +%T) SDK packages ready"
   "$EMULATOR" -version | head -n 1
 
   AVAILABLE=$("$AVDMANAGER" list device -c)
@@ -72,7 +83,7 @@ boot() {
   setsid nohup "$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
     -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 < /dev/null &
   echo $! > "$PID_FILE"
-  echo "Device profile $PROFILE"
+  echo "$(date +%T) emulator started; device profile $PROFILE"
 }
 
 if [ "${1:-}" = start ]; then
