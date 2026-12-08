@@ -3,7 +3,11 @@
 # (docs/ci-and-store.md → Customer journey). The same emulator setup as scripts/ci/screenshots.sh (KVM, the system
 # libraries newer ubuntu-latest images lack, a Pixel profile), plain sdkmanager / avdmanager, no third-party action.
 #
+#   scripts/journey/emulator.sh start      # optional, first: set up and boot it in the background (returns at once)
 #   scripts/journey/emulator.sh python3 scripts/journey/run.py app/build/outputs/apk/debug/app-debug.apk
+#
+# `start` lets the boot (apt, sdkmanager, the AVD, ~2 min) run while Gradle builds; the command form waits for that
+# boot, or does it itself when nothing was started.
 #
 # Env (optional): SYSTEM_IMAGE (default system-images;android-37.0;google_apis;x86_64: Google Play services, no Play
 # Store), DEVICE_PROFILES (first one avdmanager knows wins), JOURNEY_OUT (emulator.log goes there).
@@ -18,59 +22,79 @@ SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 EMULATOR="$ANDROID_HOME/emulator/emulator"
 ADB="$ANDROID_HOME/platform-tools/adb"
-[ $# -gt 0 ] || { echo "usage: $0 <command…>" >&2; exit 2; }
+PID_FILE="$OUT/emulator.pid"
+FAILED_FILE="$OUT/emulator.failed"
 mkdir -p "$OUT"
 
-# KVM: GitHub's Linux runners expose /dev/kvm to root only.
-if [ -n "${CI:-}" ] && [ -e /dev/kvm ]; then
-  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-    | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-  sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sudo udevadm settle || true
-  sudo chmod 666 /dev/kvm || true
-fi
-if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
-  echo "::error::/dev/kvm is not usable: an x86_64 emulator does not boot without KVM (dry run: JOURNEY_DRY=1)" >&2
-  exit 1
-fi
-if [ -n "${CI:-}" ] && command -v apt-get > /dev/null; then
-  sudo apt-get update -qq > /dev/null || true
-  for pkg in libpulse0 libnss3 libgl1 libxkbfile1 libxcursor1 libxdamage1 libxcomposite1 libxi6 libxtst6 libxrandr2 \
-             libasound2t64; do
-    sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" \
-      > /dev/null || echo "::warning::could not install $pkg" >&2
+boot() {
+  if [ -n "${CI:-}" ] && [ -e /dev/kvm ]; then
+    echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+      | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+    sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sudo udevadm settle || true
+    sudo chmod 666 /dev/kvm || true
+  fi
+  if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
+    echo "::error::/dev/kvm is not usable: an x86_64 emulator does not boot without KVM (dry run: JOURNEY_DRY=1)" >&2
+    return 1
+  fi
+  if [ -n "${CI:-}" ] && command -v apt-get > /dev/null; then
+    sudo apt-get update -qq > /dev/null || true
+    for pkg in libpulse0 libnss3 libgl1 libxkbfile1 libxcursor1 libxdamage1 libxcomposite1 libxi6 libxtst6 libxrandr2 \
+               libasound2t64; do
+      sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$pkg" \
+        > /dev/null || echo "::warning::could not install $pkg" >&2
+    done
+  fi
+
+  yes 2> /dev/null | "$SDKMANAGER" --licenses > /dev/null || true
+  "$SDKMANAGER" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
+  "$EMULATOR" -version | head -n 1
+
+  AVAILABLE=$("$AVDMANAGER" list device -c)
+  PROFILE=""
+  for candidate in $DEVICE_PROFILES; do
+    if grep -qx "$candidate" <<< "$AVAILABLE"; then PROFILE=$candidate; break; fi
   done
+  [ -n "$PROFILE" ] || { echo "None of [$DEVICE_PROFILES] in: $AVAILABLE" >&2; return 1; }
+  export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo no | "$AVDMANAGER" create avd --force -n "$AVD_NAME" -k "$SYSTEM_IMAGE" -d "$PROFILE" \
+    -p "$ANDROID_AVD_HOME/$AVD_NAME.avd" > /dev/null
+  AVD_DIR="$ANDROID_AVD_HOME/$AVD_NAME.avd"
+  set_avd() { sed -i "/^$1[[:space:]]*=/d" "$AVD_DIR/config.ini"; echo "$1=$2" >> "$AVD_DIR/config.ini"; }
+  set_avd hw.ramSize 4096
+  set_avd disk.dataPartition.size 6G
+  set_avd hw.keyboard no   # a hardware keyboard takes the app out of touch mode and focuses search fields
+  set_avd hw.camera.back none
+  set_avd hw.camera.front none
+
+  "$ADB" start-server > /dev/null
+  setsid nohup "$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+    -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 < /dev/null &
+  echo $! > "$PID_FILE"
+  echo "Device profile $PROFILE"
+}
+
+if [ "${1:-}" = start ]; then
+  rm -f "$PID_FILE" "$FAILED_FILE"
+  ( boot || touch "$FAILED_FILE" ) > "$OUT/emulator-start.log" 2>&1 < /dev/null &
+  echo "Booting the emulator in the background (log: $OUT/emulator-start.log)"
+  exit 0
 fi
+[ $# -gt 0 ] || { echo "usage: $0 start | $0 <command…>" >&2; exit 2; }
 
-yes 2> /dev/null | "$SDKMANAGER" --licenses > /dev/null || true
-"$SDKMANAGER" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
-"$EMULATOR" -version | head -n 1
-
-AVAILABLE=$("$AVDMANAGER" list device -c)
-PROFILE=""
-for candidate in $DEVICE_PROFILES; do
-  if grep -qx "$candidate" <<< "$AVAILABLE"; then PROFILE=$candidate; break; fi
-done
-[ -n "$PROFILE" ] || { echo "None of [$DEVICE_PROFILES] in: $AVAILABLE" >&2; exit 1; }
-export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
-mkdir -p "$ANDROID_AVD_HOME"
-echo no | "$AVDMANAGER" create avd --force -n "$AVD_NAME" -k "$SYSTEM_IMAGE" -d "$PROFILE" \
-  -p "$ANDROID_AVD_HOME/$AVD_NAME.avd" > /dev/null
-AVD_DIR="$ANDROID_AVD_HOME/$AVD_NAME.avd"
-set_avd() { sed -i "/^$1[[:space:]]*=/d" "$AVD_DIR/config.ini"; echo "$1=$2" >> "$AVD_DIR/config.ini"; }
-set_avd hw.ramSize 4096
-set_avd disk.dataPartition.size 6G
-set_avd hw.keyboard no   # a hardware keyboard takes the app out of touch mode and focuses search fields
-set_avd hw.camera.back none
-set_avd hw.camera.front none
-
-"$ADB" start-server > /dev/null
-"$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-  -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
-EMULATOR_PID=$!
+if [ -f "$OUT/emulator-start.log" ]; then  # `start` ran: wait for its setup to launch the emulator
+  for _ in $(seq 1 180); do [ -f "$PID_FILE" ] || [ -f "$FAILED_FILE" ] && break; sleep 2; done
+  cat "$OUT/emulator-start.log"
+  [ -f "$PID_FILE" ] || { echo "::error::The emulator's setup failed" >&2; exit 1; }
+else
+  boot
+fi
+EMULATOR_PID=$(cat "$PID_FILE")
 cleanup() { "$ADB" emu kill > /dev/null 2>&1 || true; sleep 2; kill "$EMULATOR_PID" 2> /dev/null || true; }
 trap cleanup EXIT
 
-echo "Device profile $PROFILE; waiting for the emulator to boot…"
+echo "Waiting for the emulator to boot…"
 timeout 180 "$ADB" wait-for-device
 BOOTED=""
 for _ in $(seq 1 120); do
@@ -84,5 +108,5 @@ if [ -z "$BOOTED" ]; then
   exit 1
 fi
 echo "Booted: Android $("$ADB" shell getprop ro.build.version.release | tr -d '\r')"
-sleep 20  # the launcher and Play services settle after boot
+sleep 5  # the launcher settles; the participant closes any dialog left (Participant.settle)
 "$@"

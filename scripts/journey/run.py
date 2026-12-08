@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from device import Adb, DryPhone, colour_pixels  # noqa: E402
-from runapi import PARTICIPANT, AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
+from runapi import AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
 
 CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a pull to refresh within this
 JOIN_TIMEOUT = 90
@@ -378,8 +378,10 @@ class Participant:
         return out
 
     def follow(self, timeout):
-        """Check each console step the web participant finishes, until the last one or the web's health step."""
+        """Check each console step the web participant finishes, until the last one or the web's health step. A step it
+        finished before this phone's app.ready (the edits go ahead with the first ready phone) is skipped as late."""
         seq, handled, deadline = 0, set(), time.monotonic() + timeout
+        ready_seq = self.rec.seqs.get('app.ready') or 0
         while time.monotonic() < deadline and len(handled) < len(CONSOLE_STEPS):
             marks = self.api.marks(seq)
             web = {}
@@ -387,14 +389,6 @@ class Participant:
                 seq = max(seq, m['seq'])
                 if m['participant'] == 'web':
                     web[m['step']] = m
-            ready = web.get('apps.ready') or {}
-            left_behind = ready.get('status') == 'done' and (ready.get('detail') or {}).get(PARTICIPANT,
-                                                                                            'done') != 'done'
-            if ready.get('status') == 'skipped' or left_behind:
-                for step in CONSOLE_STEPS:
-                    if step not in handled:
-                        self.rec.skip(step, 'the web participant went ahead without the phone (apps.ready skipped)')
-                return
             for step in CONSOLE_STEPS:
                 m = web.get(step)
                 if step in handled or not m or m['status'] == 'reached':
@@ -402,6 +396,10 @@ class Participant:
                 handled.add(step)
                 if m['status'] != 'done':
                     self.rec.skip(step, f'the web step {m["status"]}: {str(m["detail"].get("detail", ""))[:120]}')
+                    continue
+                if ready_seq and m['seq'] < ready_seq:
+                    self.rec.skip(step, 'made before this phone was ready (the edits went ahead with a phone that was '
+                                        'ready first); the later ones are checked')
                     continue
                 with self.rec.step(step) as facts:
                     facts.update(self.check(step, m['detail'] or {}))

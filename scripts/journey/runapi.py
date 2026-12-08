@@ -103,6 +103,7 @@ class Recorder:
     def __init__(self, api, out, device):
         self.api, self.out, self.device = api, out, device
         self.results = []
+        self.seqs = {}  # step → the seq of its final mark (app.ready's tells which web steps came before it)
         os.makedirs(os.path.join(out, 'screens'), exist_ok=True)
 
     @contextmanager
@@ -130,9 +131,9 @@ class Recorder:
         icon = {'passed': '✓', 'failed': '✗', 'skipped': '–'}[record['status']]
         print(f'  {icon} {name} {record["status"]} in {record["seconds"]} s {record["detail"][:300]}', flush=True)
         status = {'passed': 'done', 'failed': 'failed'}.get(record['status'], 'skipped')
-        self.api.mark(name, status, {'seconds': record['seconds'], 'detail': record['detail'][:300],
+        self.seqs[name] = (self.api.mark(name, status, {'seconds': record['seconds'], 'detail': record['detail'][:300],
                                      **{k: v for k, v in record['facts'].items()
-                                        if isinstance(v, (int, float, str, bool))}})
+                                        if isinstance(v, (int, float, str, bool))}}) or {}).get('seq')
 
     def skip(self, name, reason):
         with self.step(name, shot=False):
