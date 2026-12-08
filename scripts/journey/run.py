@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from device import Adb, DryPhone, colour_pixels  # noqa: E402
-from runapi import AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
+from runapi import PARTICIPANT, AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
 
 CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a pull to refresh within this
 JOIN_TIMEOUT = 90
@@ -380,7 +380,10 @@ class Participant:
                 seq = max(seq, m['seq'])
                 if m['participant'] == 'web':
                     web[m['step']] = m
-            if web.get('apps.ready', {}).get('status') == 'skipped':
+            ready = web.get('apps.ready') or {}
+            left_behind = ready.get('status') == 'done' and (ready.get('detail') or {}).get(PARTICIPANT,
+                                                                                            'done') != 'done'
+            if ready.get('status') == 'skipped' or left_behind:
                 for step in CONSOLE_STEPS:
                     if step not in handled:
                         self.rec.skip(step, 'the web participant went ahead without the phone (apps.ready skipped)')
