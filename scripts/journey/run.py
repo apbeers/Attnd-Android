@@ -157,6 +157,7 @@ class Participant:
         with self.rec.step('app.join.universal') as facts:
             self.fresh_join('link')
             facts['handler'] = self.phone.resolve(links['universal'])
+            facts['app_links'] = getattr(self.phone, 'links', '')
             opened = facts['handler'].startswith(self.phone.package + '/') and self.phone.view(links['universal'])
             facts['via'] = 'app link'
             if not opened:  # the link isn't the app's: say so, then open it in the app to check the rest

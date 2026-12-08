@@ -205,24 +205,38 @@ class Adb:
         self.approve_links()
 
     def approve_links(self):
-        return self.sh('pm', 'set-app-links-user-selection', '--user', '0', '--package', self.package, 'true',
-                       'dev.attnd.app', check=False).strip()
+        """dev.attnd.app for the app: a debug build can't pass verification, so the shell marks the domain approved
+        (`pm set-app-links … 2`, STATE_APPROVED) and the user's "Open supported links" choice on. Returns what
+        `pm get-app-links` then says, for the step's facts."""
+        self.sh('pm', 'set-app-links', '--package', self.package, '2', 'dev.attnd.app', check=False)
+        self.sh('pm', 'set-app-links-user-selection', '--user', '0', '--package', self.package, 'true',
+                'dev.attnd.app', check=False)
+        out = self.sh('pm', 'get-app-links', self.package, check=False)
+        return ' '.join(line.strip() for line in out.splitlines() if 'dev.attnd.app' in line)[:200]
 
     def fresh(self, device_id):
         """A first launch: the app's data cleared, permissions granted (no system dialogs), and the CI device id
         written where the app keeps it (DevicePrefs: `attnd_device.xml`, read before anything is sent)."""
+        self.sh('input', 'keyevent', 'KEYCODE_HOME', check=False)  # a chooser or browser left by a link
         self.sh('am', 'force-stop', self.package, check=False)
         self.sh('pm', 'clear', self.package)
         for perm in GRANTS:
             self.sh('pm', 'grant', self.package, perm, check=False)
-        self.approve_links()
+        self.links = self.approve_links()
         xml = ('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n'
                f'    <string name="device_id">{device_id}</string>\n</map>\n')
-        self.run('exec-in', f"run-as {self.package} sh -c 'mkdir -p shared_prefs && "
-                            f"cat > shared_prefs/attnd_device.xml'", stdin=xml.encode())
-        got = self.run('exec-out', f'run-as {self.package} cat shared_prefs/attnd_device.xml', check=False)
-        if device_id not in got:
-            raise RuntimeError('the CI device id was not written (run-as needs a debuggable build)')
+        last = ''
+        for _ in range(8):  # right after `pm clear` (and the package-changed broadcasts) run-as can refuse a moment
+            write = subprocess.run(self.base + ['exec-in', f"run-as {self.package} sh -c 'mkdir -p shared_prefs && "
+                                                           f"cat > shared_prefs/attnd_device.xml'"],
+                                   input=xml.encode(), capture_output=True, timeout=60)
+            got = subprocess.run(self.base + ['exec-out', f'run-as {self.package} cat shared_prefs/attnd_device.xml'],
+                                 capture_output=True, timeout=60)
+            if device_id in got.stdout.decode(errors='replace'):
+                return
+            last = (write.stdout + write.stderr + got.stdout + got.stderr).decode(errors='replace').strip()
+            time.sleep(1.5)
+        raise RuntimeError(f'the CI device id was not written: {last[:200]}')
 
     def resolve(self, url):
         """The activity a browsable VIEW of `url` resolves to, or '' (as a tap on the link would)."""
