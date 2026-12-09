@@ -307,6 +307,14 @@ class DevicePrefs(context: Context) {
     val journeyApiKey: String?
         get() = identity.getString(KEY_JOURNEY_API_KEY, null)?.takeIf { it.isNotBlank() }
 
+    /**
+     * Dev and debug builds: the attend token of the attended customer-journey run this phone joined from
+     * (`?journey=` on the join link; `AppGraph.journeyMark`). In the device file: never restored onto another phone.
+     */
+    var journeyAttendToken: String?
+        get() = identity.getString(KEY_JOURNEY_ATTEND, null)
+        set(value) = identity.edit { if (value == null) remove(KEY_JOURNEY_ATTEND) else putString(KEY_JOURNEY_ATTEND, value) }
+
     companion object {
         const val PREFS_NAME = "attnd_prefs"
         private const val KEY_SERVER_CHOICE = "server_choice"
@@ -359,3 +367,6 @@ private const val KEY_PREVIEW_EVENT = "preview_event_id"
 
 /** [DevicePrefs.journeyApiKey]: the name scripts/journey/device.py writes. */
 private const val KEY_JOURNEY_API_KEY = "journey_api_key"
+
+/** [DevicePrefs.journeyAttendToken]. */
+private const val KEY_JOURNEY_ATTEND = "journey_attend"

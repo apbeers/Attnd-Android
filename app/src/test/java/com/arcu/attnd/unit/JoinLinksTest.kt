@@ -24,6 +24,20 @@ class JoinLinksTest {
     }
 
     @Test
+    fun journeyToken_readsAnAttendedRunsToken() {
+        // attnd-web docs/system/journey.md → Attended runs (iOS JourneyProbeTests.testAttendTokenFromAJoinLink).
+        val token = "0123456789abcdef01234567"
+        assertEquals(token, JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=$token"))
+        assertEquals(token, JoinLinks.journeyToken("HTTPS://DEV.ATTND.APP/JOIN/E1NKJKMI/?JOURNEY=X&journey=${token.uppercase()}"))
+        assertEquals(token, JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?preview=tok&journey=$token"))
+        assertNull(JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=short"))
+        assertNull(JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=0123456789abcdef0123456z"))
+        assertNull(JoinLinks.journeyToken("https://example.com/join/E1NKJKMI/?journey=$token"))
+        assertNull(JoinLinks.journeyToken("E1NKJKMI"))
+        assertEquals("tok", JoinLinks.previewToken("https://dev.attnd.app/join/E1NKJKMI/?journey=$token&preview=tok"))
+    }
+
+    @Test
     fun parseJoinCode_readsLinksInAnyCase() {
         // A capitalising code field or an all-caps QR code (attnd-web docs/system/auth-and-links.md → Join links).
         assertEquals("E1NKJKMI", JoinLinks.parseJoinCode("HTTPS://dev.attnd.app/JOIN/E1NKJKMI/"))

@@ -39,6 +39,23 @@ object JoinLinks {
      * `-_.:`), at most 512; null for anything else (also a bare code or a non-join URL). Never log or show it.
      */
     fun previewToken(raw: String?): String? {
+        val token = joinQuery(raw, "preview") ?: return null
+        if (token.isEmpty() || token.length > MAX_PREVIEW_TOKEN) return null
+        return token.takeIf { t -> t.all { it.isAsciiLetterOrDigit() || it in "-_.:" } }
+    }
+
+    /**
+     * An attended customer-journey run's attend token in a join link (`…/join/<code>/?journey=<token>`, attnd-web
+     * docs/system/journey.md → Attended runs): 24 hex characters, lowercased; null for anything else. Only dev and
+     * debug builds off production act on it (`AppGraph.journeyMark`).
+     */
+    fun journeyToken(raw: String?): String? =
+        joinQuery(raw, JOURNEY_PARAMETER)?.lowercase()?.takeIf { t -> t.length == 24 && t.all { it in '0'..'9' || it in 'a'..'f' } }
+
+    const val JOURNEY_PARAMETER = "journey"
+
+    /** The value of query parameter [name] of a join link, trimmed; null without one (or for a bare code). */
+    private fun joinQuery(raw: String?, name: String): String? {
         val value = raw?.trim().orEmpty()
         if (parseJoinCode(value) == null || !value.contains("/")) return null
         val uri = try {
@@ -46,12 +63,10 @@ object JoinLinks {
         } catch (_: Exception) {
             return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
-        val token = uri.rawQuery.orEmpty().split('&')
+        return uri.rawQuery.orEmpty().split('&')
             .map { it.split('=', limit = 2) }
-            .firstOrNull { it.size == 2 && decode(it[0]) == "preview" }
-            ?.let { decode(it[1]).trim() } ?: return null
-        if (token.isEmpty() || token.length > MAX_PREVIEW_TOKEN) return null
-        return token.takeIf { t -> t.all { it.isAsciiLetterOrDigit() || it in "-_.:" } }
+            .firstOrNull { it.size == 2 && decode(it[0]) == name }
+            ?.let { decode(it[1]).trim() }
     }
 
     private const val MAX_PREVIEW_TOKEN = 512

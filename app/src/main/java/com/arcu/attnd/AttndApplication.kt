@@ -36,10 +36,12 @@ import com.arcu.attnd.domain.DebugMode
 import com.arcu.attnd.domain.DeviceIdentity
 import com.arcu.attnd.domain.DiagnosticsSource
 import com.arcu.attnd.domain.InAppBanner
+import com.arcu.attnd.domain.JoinLinks
 import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.ServerSwitch
+import com.arcu.attnd.domain.TestServer
 import com.arcu.attnd.live.LiveNotifications
 import com.arcu.attnd.live.LiveUpdateController
 import com.arcu.attnd.push.PushNotifications
@@ -234,6 +236,34 @@ class AppGraph(context: Context, val prefs: DevicePrefs, logStore: LogStore, val
 
     /** The device-driven Live Update and reminders (shared spec §8). */
     val liveUpdates = LiveUpdateController(appContext, repository, hearts, plans, schedule, appScope, perf)
+
+    /**
+     * Attended customer-journey runs (attnd-web docs/system/journey.md → Attended runs): only dev and debug builds
+     * talking to a test server, never production, post the owner's phone's marks (`device.…`) to the run.
+     */
+    private val journeyAllowed: Boolean
+        get() = (BuildConfig.DEBUG || BuildConfig.DEV) && ServerHost.host != TestServer.PRODUCTION.host
+
+    /** A join from [link]: with an attend token (`?journey=`) this phone reports to that run from now on. */
+    fun journeyJoined(link: String, eventId: Int?) {
+        if (!journeyAllowed) return
+        val token = JoinLinks.journeyToken(link) ?: return
+        prefs.journeyAttendToken = token
+        journeyMark("device.joined", mapOf("event" to eventId?.toString().orEmpty()))
+    }
+
+    /** One mark to the attended run this phone joined from; nothing outside one. Failures are logged, not retried. */
+    fun journeyMark(step: String, detail: Map<String, String> = emptyMap()) {
+        if (!journeyAllowed) return
+        val token = prefs.journeyAttendToken ?: return
+        appScope.launch {
+            val status = api.postJourneyMark(token, step, detail + ("platform" to "android"))
+            AppLog.info(
+                LogEvent.LIFECYCLE_JOURNEY_MARK, "Attended journey: $step $status",
+                mapOf("step" to step, "status" to if (status == 200) "sent" else "failed", "http" to status),
+            )
+        }
+    }
 
     init {
         api.diagSession = { diagnostics.diagCode }

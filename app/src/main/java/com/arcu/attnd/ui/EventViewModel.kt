@@ -298,6 +298,8 @@ class EventViewModel(
     private val perf: PerfRecorder,
     /** Organizer updates pushed while the app is open (`AppGraph.inAppBanners`). */
     private val inAppBanners: Flow<InAppBanner> = emptyFlow(),
+    /** A join from a link went through (`AppGraph.journeyJoined`: an attended journey run's `?journey=` token). */
+    private val joinedFromLink: (link: String, eventId: Int?) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     /** The parts of [SupportInfo] that never change while the process runs. */
@@ -657,6 +659,7 @@ class EventViewModel(
         viewModelScope.launch {
             startJob.join()
             join(silent = false, via = via, previewToken = previewToken) { repository.lookup(code) }
+            if (repository.bundle.value != null) joinedFromLink(trimmed, repository.currentEventId)
         }
     }
 
@@ -1393,7 +1396,7 @@ class EventViewModel(
                 EventViewModel(
                     app, app.graph.repository, app.graph.prefs, app.graph.usage, app.graph.assistant, app.graph.hearts,
                     app.graph.schedule, app.graph.permissions, app.graph.plans, app.graph.liveUpdates, app.graph.diagnostics, app.graph.perf,
-                    app.graph.inAppBanners,
+                    app.graph.inAppBanners, app.graph::journeyJoined,
                 )
             }
         }
