@@ -398,6 +398,12 @@ class Participant:
         s = self.shows('Places', 'Search locations', name, scrolls=LIST_SCROLLS)
         return s
 
+    def top_row(self, name):
+        """[item_row] from the list's top: without a search field the list is swiped down from where it is."""
+        s = self.cleared(self.tab('Schedule'))
+        self.phone.to_top(s)
+        return self.item_row(name)
+
     def item_row(self, name):
         s = self.shows('Schedule', 'Search schedule', name, scrolls=LIST_SCROLLS)
         if s:
@@ -600,7 +606,10 @@ class Participant:
             s = self.joined()
             facts['opens_offline'] = True
             facts['notice'] = s.has('Offline')
-            sample = next((i['name'] for i in before.get('schedule', []) if i.get('start_time')), None)
+            # An item still to come (one that ended sits behind "Show past", which an earlier check may have toggled).
+            now = datetime.now().astimezone().isoformat()
+            timed = sorted((i for i in before.get('schedule', []) if i.get('start_time')), key=lambda i: i['start_time'])
+            sample = next((i['name'] for i in timed if (i.get('end_time') or i['start_time']) >= now), None)
             if sample:
                 facts['cached_item'] = bool(self.item_row(sample))
                 assert facts['cached_item'], f'{sample!r} isn\'t in the stored schedule offline'
@@ -628,7 +637,7 @@ class Participant:
         out['seconds'], _ = self.eventually(f'the update sent offline "{title}"',
                                             lambda: self.tab('Updates').has(title), 'Updates')
         if item:
-            self.eventually(f'{item} (renamed offline)', lambda: self.item_row(item), 'Schedule')
+            self.eventually(f'{item} (renamed offline)', lambda: self.top_row(item), 'Schedule')
         out['notice_gone'] = not self.screen().has('Offline')
         return out
 
