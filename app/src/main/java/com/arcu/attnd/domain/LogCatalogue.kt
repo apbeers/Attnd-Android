@@ -35,6 +35,7 @@ enum class LogEvent(
     LIFECYCLE_BACKGROUND("lifecycle.background", LogCategory.LIFECYCLE, LogLevel.INFO, listOf(), setOf("fg_s")),
     LIFECYCLE_CRASH("lifecycle.crash", LogCategory.LIFECYCLE, LogLevel.FAULT, listOf("kind"), setOf("kind", "report_id", "reason")),
     LIFECYCLE_DEEP_LINK("lifecycle.deep_link", LogCategory.LIFECYCLE, LogLevel.INFO, listOf("kind"), setOf("kind", "target")),
+    LIFECYCLE_JOURNEY_MARK("lifecycle.journey_mark", LogCategory.LIFECYCLE, LogLevel.INFO, listOf("step", "status"), setOf("step", "status", "http", "error")),
     LIFECYCLE_EVENT_JOINED("lifecycle.event.joined", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("event_id"), setOf("event_id", "via")),
     LIFECYCLE_EVENT_LEFT("lifecycle.event.left", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("event_id"), setOf("event_id", "reason")),
     LIFECYCLE_EXIT_REASON("lifecycle.exit_reason", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("reason"), setOf("reason", "status", "importance")),
