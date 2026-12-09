@@ -108,6 +108,7 @@ class Participant:
         self.name = event['name']
         self.short = self.name[:18]
         self.via_push = []  # the live steps whose change arrived by push (no pull)
+        self._my_schedule = None  # the Schedule tab's My schedule section (my_schedule_shown)
         self.live_follows = False  # the Live Update showed Now / Next at live.setup (not an urgent announcement)
 
     # -- helpers ------------------------------------------------------------
@@ -517,6 +518,13 @@ class Participant:
                 break
         return None
 
+    def my_schedule_shown(self):
+        """Whether the Schedule tab has its My schedule section (API-027 layout `my_schedule`; its header heads the list
+        while anything is in it), where My schedule's organizer changes show."""
+        if self._my_schedule is None:
+            self._my_schedule = self.schedule_has('My schedule') is not None
+        return self._my_schedule
+
     def heart(self, name):
         s = self.item_row(name)
         assert s is not None, f'{name!r} isn\'t in Schedule'
@@ -564,8 +572,13 @@ class Participant:
             moved = lambda: (lambda t: item in t and any(w in t for w in want))(live() or '')  # noqa: E731
             if (seconds := self.pushed(moved)) is not None:
                 out.update(via='push', push_seconds=seconds)
-            out['seconds'], _ = self.eventually(f'"{item} moved to"', lambda: self.schedule_has(f'{item} moved to'),
-                                                'Schedule')
+            if self.my_schedule_shown():
+                out['seconds'], _ = self.eventually(f'"{item} moved to"', lambda: self.schedule_has(f'{item} moved to'),
+                                                    'Schedule')
+            else:  # the event's Schedule layout has no My schedule section (API-027): the item's row at its new time
+                out['organizer_change'] = 'not shown: no My schedule section in this event\'s Schedule tab'
+                out['seconds'], _ = self.eventually(f'{item} at {"/".join(sorted(want))}', lambda: (
+                    lambda r: r is not None and any(r.has(w) for w in want))(self.top_row(item)), 'Schedule')
             if live() is not None and self.live_follows:
                 self.eventually('the Live Update at the new time', moved, 'Schedule', timeout=60)
             if live() is not None:
@@ -575,8 +588,12 @@ class Participant:
             gone = lambda: (lambda t: bool(t) and item not in t)(live() or '')  # noqa: E731
             if (seconds := self.pushed(gone)) is not None:
                 out.update(via='push', push_seconds=seconds)
-            out['seconds'], _ = self.eventually(f'"{item} was cancelled."',
-                                                lambda: self.schedule_has(f'{item} was cancelled'), 'Schedule')
+            if self.my_schedule_shown():
+                out['seconds'], _ = self.eventually(f'"{item} was cancelled."',
+                                                    lambda: self.schedule_has(f'{item} was cancelled'), 'Schedule')
+            else:  # no My schedule section (above): the item gone from Schedule
+                out['organizer_change'] = 'not shown: no My schedule section in this event\'s Schedule tab'
+                out['seconds'], _ = self.eventually(f'{item} gone', lambda: self.top_row(item) is None, 'Schedule')
             if live() is not None and self.live_follows:
                 self.eventually('the Live Update without the cancelled item', gone, 'Schedule', timeout=60)
             if live() is not None:
