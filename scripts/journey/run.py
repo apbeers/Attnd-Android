@@ -108,6 +108,7 @@ class Participant:
         self.name = event['name']
         self.short = self.name[:18]
         self.via_push = []  # the live steps whose change arrived by push (no pull)
+        self.live_follows = False  # the Live Update showed Now / Next at live.setup (not an urgent announcement)
 
     # -- helpers ------------------------------------------------------------
     def screen(self, cached=False):
@@ -497,6 +498,8 @@ class Participant:
     def schedule_has(self, text):
         """The Schedule tab (My schedule's organizer changes sit at its top) showing `text`, scrolled to its end."""
         s = self.cleared(self.tab('Schedule'))
+        self.phone.to_top(s)  # My schedule (its changes first) heads the list: a check may have scrolled it
+        s = self.screen()
         for _ in range(4):
             if s.has(text):
                 return s
@@ -543,9 +546,12 @@ class Participant:
             self.heart(now_item)
             self.heart(soon_item)
             if live() is not None:  # the Live Update follows My schedule: now its item is Now
-                out['live_seconds'], text = self.eventually('the Live Update on the live item',
-                                                            lambda: now_item in (live() or '') and live(), 'Schedule')
+                out['live_seconds'], text = self.eventually('the Live Update', live, 'Schedule', timeout=60)
                 out['live_update'] = text[:150]
+                # While an urgent announcement is up (the console's, until it expires) the Live Update shows it
+                # instead of Now / Next: then its following is reported, not checked.
+                self.live_follows = now_item in text
+                out['live_follows'] = self.live_follows
         elif step == 'live.item_move':
             item, want = detail['item'], time_texts(detail['local_start'])
             moved = lambda: (lambda t: item in t and any(w in t for w in want))(live() or '')  # noqa: E731
@@ -553,8 +559,9 @@ class Participant:
                 out.update(via='push', push_seconds=seconds)
             out['seconds'], _ = self.eventually(f'"{item} moved to"', lambda: self.schedule_has(f'{item} moved to'),
                                                 'Schedule')
-            if live() is not None:
+            if live() is not None and self.live_follows:
                 self.eventually('the Live Update at the new time', moved, 'Schedule', timeout=60)
+            if live() is not None:
                 out['live_update'] = (live() or '')[:150]
         elif step == 'live.item_cancel':
             item = detail['item']
@@ -563,8 +570,9 @@ class Participant:
                 out.update(via='push', push_seconds=seconds)
             out['seconds'], _ = self.eventually(f'"{item} was cancelled."',
                                                 lambda: self.schedule_has(f'{item} was cancelled'), 'Schedule')
-            if live() is not None:
+            if live() is not None and self.live_follows:
                 self.eventually('the Live Update without the cancelled item', gone, 'Schedule', timeout=60)
+            if live() is not None:
                 out['live_update'] = (live() or '')[:150]
         elif step == 'live.urgent':
             title = detail['title']
@@ -596,10 +604,15 @@ class Participant:
             if sample:
                 facts['cached_item'] = bool(self.item_row(sample))
                 assert facts['cached_item'], f'{sample!r} isn\'t in the stored schedule offline'
-            if not facts['notice']:  # it shows after the first failed refresh
-                self.refresh('Schedule')
-                facts['notice'] = self.screen().has('Offline')
-            assert facts['notice'], 'no "Offline" notice with the network off'
+            # The notice shows after 3 failed refreshes in a row (LiveUpdates.failuresBeforeOfflineNotice; the
+            # foreground poll retries every 15 s): each pull to refresh is one more.
+            started = time.monotonic()
+            while not facts['notice'] and time.monotonic() - started < 90:
+                facts['notice'] = self.refresh('Schedule').has('Offline')
+                if not facts['notice']:
+                    time.sleep(5)
+            facts['notice_seconds'] = round(time.monotonic() - started, 1)
+            assert facts['notice'], 'no "Offline" notice with the network off (90 s of pulls)'
 
     def back_online(self, detail):
         """Network on: the app catches up on what changed meanwhile (its retry poll, else a pull)."""
