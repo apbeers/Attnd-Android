@@ -522,7 +522,9 @@ class Participant:
         """Whether the Schedule tab has its My schedule section (API-027 layout `my_schedule`; its header heads the list
         while anything is in it), where My schedule's organizer changes show."""
         if self._my_schedule is None:
-            self._my_schedule = self.schedule_has('My schedule') is not None
+            s = self.cleared(self.tab('Schedule'))
+            self.phone.to_top(s)  # the section's header ("My Schedule", not a heart's "… my schedule") heads the list
+            self._my_schedule = self.screen().find('My Schedule', exact=True) is not None
         return self._my_schedule
 
     def heart(self, name):
