@@ -168,8 +168,9 @@ class Participant:
         """The tab's search field (Places, Schedule), else the list as it is (scrolled a few times)."""
         s = self.cleared(self.tab(label))
         node = s.find(field, exact=True) or s.find(field)
-        if node is None:
-            return s
+        if node is None:  # swiped through from its top: an earlier look (or check) may have left it scrolled down
+            self.phone.to_top(s)
+            return self.screen()
         self.phone.tap(node)
         self.phone.type_text(query_for(text))
         return self.screen()
