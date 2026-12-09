@@ -30,7 +30,7 @@ sealed interface AssistantDownload {
 
 /**
  * "Ask about this event" on the device: Gemini Nano through the ML Kit GenAI Prompt API
- * (`com.google.mlkit:genai-prompt`, **beta**). The prompt is built locally
+ * (`com.google.mlkit:genai-prompt`). The prompt is built locally
  * ([com.arcu.attnd.domain.AssistantPrompt]) from the joined event's bundle and only ever goes to the
  * on-device model (AICore); nothing here calls a server.
  *

@@ -64,7 +64,7 @@ object AttestationManager {
      * before the first real API call needs it.
      */
     fun warmup() {
-        scope.launch { runCatching { getToken() } }
+        scope.launch { val _ = runCatching { getToken() } }
     }
 
     /**

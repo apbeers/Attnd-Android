@@ -45,7 +45,7 @@ class AttndApiTest {
     @After
     fun leaveJoinedEvents() = runBlocking {
         for ((eventId, deviceId) in joined) {
-            runCatching { LiveServer.api().leave(eventId, LeaveRequest(deviceId)) }
+            val _ = runCatching { LiveServer.api().leave(eventId, LeaveRequest(deviceId)) }
         }
         joined.clear()
     }

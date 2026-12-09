@@ -72,7 +72,7 @@ the conversation and My schedule kept in memory (`PlanStore.useMemory`, `Schedul
 
 ## The model path: Gemini Nano and the JSON tool loop
 
-Gemini Nano through the ML Kit GenAI Prompt API (beta) has neither tool calling nor sessions, so the shared ten tools
+Gemini Nano through the ML Kit GenAI Prompt API has neither tool calling nor sessions, so the shared ten tools
 run as plain JSON text:
 - The prompt starts with `AssistantTools.promptSection()` (the tools with their signatures and the rules) above the
   budgeted turn prompt (`AssistantModel.toolPrompt`, always as a fresh session, ≤ `BASE_LIMIT` = window − reply − 900).

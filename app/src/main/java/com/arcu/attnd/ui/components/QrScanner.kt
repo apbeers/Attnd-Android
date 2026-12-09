@@ -65,7 +65,7 @@ fun QrScannerView(onScanned: (String) -> Unit) {
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { providerFuture.get().unbindAll() }
+            val _ = runCatching { providerFuture.get().unbindAll() }
             scanner.close()
             executor.shutdown()
         }

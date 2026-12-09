@@ -25,7 +25,7 @@ object InstallReferrer {
 
     private suspend fun readReferrer(context: Context): String? = suspendCancellableCoroutine { cont ->
         val client = InstallReferrerClient.newBuilder(context.applicationContext).build()
-        cont.invokeOnCancellation { runCatching { client.endConnection() } }
+        cont.invokeOnCancellation { val _ = runCatching { client.endConnection() } }
         try {
             client.startConnection(object : InstallReferrerStateListener {
                 override fun onInstallReferrerSetupFinished(responseCode: Int) {
@@ -34,7 +34,7 @@ object InstallReferrer {
                     } else {
                         null
                     }
-                    runCatching { client.endConnection() }
+                    val _ = runCatching { client.endConnection() }
                     if (cont.isActive) cont.resume(referrer)
                 }
 
