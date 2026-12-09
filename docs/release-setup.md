@@ -7,8 +7,9 @@ owns:
 
 # Android Release Pipeline — Setup Guide
 
-The workflow at `.github/workflows/android.yml` (run by hand while CI is in lean mode, see `docs/ci-and-store.md`)
-builds a signed AAB and uploads it to Google Play: `develop` → internal testing, `main` → production.
+The workflow at `.github/workflows/android.yml` (see `docs/ci-and-store.md`)
+builds a signed AAB and uploads it to Google Play: every push to `develop` → internal testing; `main`, run by hand
+only → production.
 Add the secrets below in **GitHub → Settings → Secrets and variables → Actions**
 before the first run.
 

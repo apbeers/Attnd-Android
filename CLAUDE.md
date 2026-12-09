@@ -32,7 +32,8 @@ code (`../Attnd-iOS`) and its docs are the reference.
   type must not fail the bundle (`data/api/`).
 - **A change to a shared rule** goes into attnd-web's `docs/shared/` doc too, with the same unit-test cases on both
   apps; Android-only differences go in this repo's doc.
-- CI runs only when started by hand and only when the owner asks for an Android build
+- CI runs on every push to `develop` and uploads to Play internal testing (like iOS → TestFlight), so batch commits
+  and push when a change is ready to try; `main` runs only by hand, and a production release needs the owner's OK
   ([`docs/ci-and-store.md`](docs/ci-and-store.md)).
 
 ## Rules for code here
