@@ -51,8 +51,15 @@ CONSOLE_STEPS = ('console.place_add_draft', 'console.place_publish', 'console.pl
                  'console.place_hide', 'console.place_delete', 'console.item_add_edit', 'console.item_hide_delete',
                  'console.existing_item_time', 'console.theme', 'console.tabs', 'console.ask_attnd',
                  'console.notify_now', 'console.notify_scheduled', 'console.notify_urgent')
-NO_PUSH = ('no live push here: the journey build has no Firebase config (google-services.json) and the server never '
-           'pushes to ci-journey devices; the app refreshed by pull to refresh and its 60 s poll (phase 4: live pushes)')
+# During the event (phase 4): live changes, a real urgent push, offline. `live.offline` has two halves: when the web
+# reaches it this phone goes offline and posts `app.offline` (the cached event opens); when it's done, back online.
+LIVE_STEPS = ('live.setup', 'live.item_move', 'live.item_cancel', 'live.urgent', 'live.offline')
+# JOURNEY_FCM=1: the build has the Firebase config (journey.yml writes google-services.json when it has it), so the app
+# registers a real FCM token and dev pushes to this run's devices (attnd-web events/push.py `journey_pushes`).
+FCM = (os.getenv('JOURNEY_FCM') or '').lower() in ('1', 'true', 'yes')
+PUSH_WINDOW = 45  # a content_updated push refreshes the app within its jitter (≤ 1 s on a small event) plus the fetch
+NO_PUSH = ('no real push here: this build has no Firebase config (journey.yml writes google-services.json only with '
+           'the GOOGLE_SERVICES_JSON_B64 secret / dev config var); the app refreshed by pull to refresh and its poll')
 
 
 def query_for(name):
@@ -100,6 +107,7 @@ class Participant:
         self.phone, self.api, self.rec, self.att, self.event, self.prefix = Tracked(phone), api, rec, att, event, prefix
         self.name = event['name']
         self.short = self.name[:18]
+        self.via_push = []  # the live steps whose change arrived by push (no pull)
 
     # -- helpers ------------------------------------------------------------
     def screen(self, cached=False):
@@ -372,7 +380,13 @@ class Participant:
                 missing = [t for t in sent if not s.has(t)]
                 facts.update(updates=len(truth.get('notifications', [])), missing=len(missing))
                 assert not missing, f'Updates doesn\'t show {missing}'
-            self.rec.skip('app.push', NO_PUSH)
+            with self.rec.step('app.push', shot=False) as facts:
+                if not FCM:
+                    raise Skip(NO_PUSH)
+                # The app sends its FCM token with join / devices/: the server must have one for this device.
+                mine = self.device_row('android')
+                facts['server'] = str(mine)
+                assert mine and mine.get('push_token'), f'dev has no push token for {self.prefix}android: {mine}'
 
         return [home, map_tab, places, schedule, updates]
 
@@ -459,6 +473,152 @@ class Participant:
             assert not s.has(title), 'the scheduled update shows before its time'
         return out
 
+    # -- 5. during the event (phase 4) -----------------------------------------
+    def device_row(self, suffix):
+        """This run's device as dev has it (run API inspect → devices: token present or not, never the token)."""
+        try:
+            rows = self.api.call('GET', 'inspect/').get('devices', [])
+        except Exception as exc:  # informational: the caller asserts on the row
+            return {'error': str(exc)[:120]}
+        return next((d for d in rows if d['device'] == suffix), None)
+
+    def live_text(self):
+        """The Live Update's text (channel `live_update`), '' when none is up, None without a notification shade."""
+        shown = self.phone.notifications()
+        if shown is None:
+            return None
+        return ' | '.join(n['text'] for n in shown if n['channel'] == 'live_update')
+
+    def tray(self, title):
+        """A pushed notification (not the Live Update) with this title, or None; None too without a shade."""
+        shown = self.phone.notifications() or []
+        return next((n for n in shown if n['channel'] != 'live_update' and title in n['text']), None)
+
+    def schedule_has(self, text):
+        """The Schedule tab (My schedule's organizer changes sit at its top) showing `text`, scrolled to its end."""
+        s = self.cleared(self.tab('Schedule'))
+        for _ in range(4):
+            if s.has(text):
+                return s
+            seen = s.texts()
+            self.phone.scroll(s)
+            s = self.screen()
+            if s.texts() == seen:
+                break
+        return None
+
+    def heart(self, name):
+        s = self.item_row(name)
+        assert s is not None, f'{name!r} isn\'t in Schedule'
+        self.phone.tap(s.find(name, exact=True) or s.find(name))
+        s = self.screen()
+        if not s.find('In my schedule', desc_only=True):
+            heart = s.find(f'Add {name} to my schedule', desc_only=True) or s.find('to my schedule', desc_only=True)
+            assert heart is not None, f'no heart on {name!r}'
+            self.phone.tap(heart)
+            assert self.screen().find('In my schedule', desc_only=True), f'the heart on {name!r} did not fill'
+        self.phone.back()
+
+    def pushed(self, check):
+        """With FCM: seconds until `check()` holds without touching the app (a content_updated push refreshed it; the
+        5-minute safety poll can't in this window), else None."""
+        if not FCM:
+            return None
+        started = time.monotonic()
+        while time.monotonic() - started < PUSH_WINDOW:
+            try:
+                if check():
+                    return round(time.monotonic() - started, 1)
+            except (Skip, AssertionError):  # not there yet
+                pass
+            time.sleep(2)
+        return None
+
+    def live_check(self, step, detail):
+        """One `live.*` step: the push's effect on the Live Update first (no touch), then the app's screens."""
+        out, live = {}, self.live_text
+        if step == 'live.setup':
+            now_item, soon_item = detail['now_item'], detail['soon_item']
+            out['seconds'], _ = self.eventually('both live items', lambda: self.item_row(soon_item), 'Schedule')
+            self.heart(now_item)
+            self.heart(soon_item)
+            if live() is not None:  # the Live Update follows My schedule: now its item is Now
+                out['live_seconds'], text = self.eventually('the Live Update on the live item',
+                                                            lambda: now_item in (live() or '') and live(), 'Schedule')
+                out['live_update'] = text[:150]
+        elif step == 'live.item_move':
+            item, want = detail['item'], time_texts(detail['local_start'])
+            moved = lambda: (lambda t: item in t and any(w in t for w in want))(live() or '')  # noqa: E731
+            if (seconds := self.pushed(moved)) is not None:
+                out.update(via='push', push_seconds=seconds)
+            out['seconds'], _ = self.eventually(f'"{item} moved to"', lambda: self.schedule_has(f'{item} moved to'),
+                                                'Schedule')
+            if live() is not None:
+                self.eventually('the Live Update at the new time', moved, 'Schedule', timeout=60)
+                out['live_update'] = (live() or '')[:150]
+        elif step == 'live.item_cancel':
+            item = detail['item']
+            gone = lambda: (lambda t: bool(t) and item not in t)(live() or '')  # noqa: E731
+            if (seconds := self.pushed(gone)) is not None:
+                out.update(via='push', push_seconds=seconds)
+            out['seconds'], _ = self.eventually(f'"{item} was cancelled."',
+                                                lambda: self.schedule_has(f'{item} was cancelled'), 'Schedule')
+            if live() is not None:
+                self.eventually('the Live Update without the cancelled item', gone, 'Schedule', timeout=60)
+                out['live_update'] = (live() or '')[:150]
+        elif step == 'live.urgent':
+            title = detail['title']
+            if FCM:  # the urgent FCM data message → a notification on the urgent channel (and the Live Update's block)
+                started, got = time.monotonic(), None
+                while time.monotonic() - started < 60 and not got:
+                    got = self.tray(title)
+                    time.sleep(2)
+                out['push_notification'] = f'{got["channel"]} after {round(time.monotonic() - started)} s' if got else 'none'
+                assert got, f'no urgent push notification "{title}" within 60 s (FCM token on dev: ' \
+                            f'{self.device_row("android")})'
+                out['via'] = 'push'
+            out['seconds'], _ = self.eventually(f'the urgent banner "{title}"', lambda: self.tab('Home').has(title))
+            if live() is not None:
+                self.eventually('the urgent block on the Live Update', lambda: title in (live() or ''), timeout=60)
+                out['live_update'] = (live() or '')[:150]
+        return out
+
+    def go_offline(self):
+        """Network off, the app reopened from cold: the event must open from what it stored, with the offline notice."""
+        with self.rec.step('app.offline') as facts:
+            before = self.att.bundle(self.event['id'])
+            self.phone.network(False)
+            self.phone.relaunch()
+            s = self.joined()
+            facts['opens_offline'] = True
+            facts['notice'] = s.has('Offline')
+            sample = next((i['name'] for i in before.get('schedule', []) if i.get('start_time')), None)
+            if sample:
+                facts['cached_item'] = bool(self.item_row(sample))
+                assert facts['cached_item'], f'{sample!r} isn\'t in the stored schedule offline'
+            if not facts['notice']:  # it shows after the first failed refresh
+                self.refresh('Schedule')
+                facts['notice'] = self.screen().has('Offline')
+            assert facts['notice'], 'no "Offline" notice with the network off'
+
+    def back_online(self, detail):
+        """Network on: the app catches up on what changed meanwhile (its retry poll, else a pull)."""
+        title, item = detail.get('title'), detail.get('item')
+        self.phone.network(True)
+        out, started = {}, time.monotonic()
+        self.tab('Updates' if self.screen().nav('Updates') else 'Home')
+        while time.monotonic() - started < 60:  # every 15 s while the last refresh failed (LiveUpdates.pollIntervalMs)
+            if self.screen().has(title):
+                out.update(via='poll', poll_seconds=round(time.monotonic() - started, 1))
+                break
+            time.sleep(3)
+        out['seconds'], _ = self.eventually(f'the update sent offline "{title}"',
+                                            lambda: self.tab('Updates').has(title), 'Updates')
+        if item:
+            self.eventually(f'{item} (renamed offline)', lambda: self.item_row(item), 'Schedule')
+        out['notice_gone'] = not self.screen().has('Offline')
+        return out
+
     def follow(self, timeout, tasks=()):
         """Check each console step the web participant finishes, until the last one or the web's health step; while
         there's nothing to check, run the next of `tasks` (the tour). A step it finished before this phone's app.ready
@@ -466,7 +626,8 @@ class Participant:
         tasks = list(tasks)
         seq, handled, deadline = 0, set(), time.monotonic() + timeout
         ready_seq = self.rec.seqs.get('app.ready') or 0
-        while time.monotonic() < deadline and len(handled) < len(CONSOLE_STEPS):
+        steps, offline = CONSOLE_STEPS + LIVE_STEPS, None
+        while time.monotonic() < deadline and len(handled) < len(steps):
             marks = self.api.marks(seq)
             web = {}
             for m in marks:
@@ -474,8 +635,11 @@ class Participant:
                 if m['participant'] == 'web':
                     web[m['step']] = m
             checked = False
-            for step in CONSOLE_STEPS:
+            for step in steps:
                 m = web.get(step)
+                if step == 'live.offline' and m and m['status'] == 'reached' and offline is None:
+                    offline = True  # the web waits for app.offline before it changes anything
+                    self.go_offline()
                 if step in handled or not m or m['status'] == 'reached':
                     continue
                 handled.add(step)
@@ -488,18 +652,35 @@ class Participant:
                                         'ready first); the later ones are checked')
                     continue
                 with self.rec.step(step) as facts:
-                    facts.update(self.check(step, m['detail'] or {}))
+                    if step == 'live.offline':
+                        if not offline:
+                            raise Skip('the web finished the offline step before this phone went offline')
+                        facts.update(self.back_online(m['detail'] or {}))
+                    elif step in LIVE_STEPS:
+                        facts.update(self.live_check(step, m['detail'] or {}))
+                        if facts.get('via') == 'push':
+                            self.via_push.append(step)
+                    else:
+                        facts.update(self.check(step, m['detail'] or {}))
             if 'after.health' in web or 'apps.done' in web:
                 break
             if tasks and not checked:
                 tasks.pop(0)()  # the web has nothing for this phone right now: the next screens of the tour
             elif not checked:
                 time.sleep(FOLLOW_EVERY)
-        for step in CONSOLE_STEPS:
+        if offline:
+            self.phone.network(True)  # whatever happened
+        for step in steps:
             if step not in handled:
                 self.rec.skip(step, 'the web participant never finished this step')
         for task in tasks:  # the tour's rest, if the web finished first
             task()
+        with self.rec.step('app.push.content_updated', shot=False) as facts:
+            # A live change reached the app with no touch: the silent content_updated push (FCM) refreshed it.
+            if not FCM:
+                raise Skip(NO_PUSH)
+            facts['via_push'] = ', '.join(self.via_push) or 'none'
+            assert self.via_push, f'no live change arrived by push within {PUSH_WINDOW} s (each came by pull)'
 
 
 def wait_event(api, timeout):
@@ -551,7 +732,7 @@ def main():
         except Exception as exc:  # Skip inside the step is recorded there; anything else is printed
             print(f'  ({exc})')
         if not run.get('event'):
-            for step in ('app.ready',) + CONSOLE_STEPS:
+            for step in ('app.ready',) + CONSOLE_STEPS + LIVE_STEPS:
                 rec.skip(step, 'no event to join')
         else:
             p = Participant(phone=phone, api=api, rec=rec, att=AttendeeApi(server, api_key, f'{prefix}android-api'),

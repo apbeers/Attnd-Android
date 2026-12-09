@@ -340,6 +340,44 @@ class Adb:
         with open(path, 'w') as fh:
             fh.write(self.run('logcat', '-d', '-v', 'time', timeout=120, check=False))
 
+    # -- phase 4: notifications, the network ----------------------------------
+    def notifications(self):
+        """The app's posted notifications (`dumpsys notification --noredact`): [{channel, title, text}], the Live
+        Update (channel `live_update`) and pushes' notifications alike."""
+        out = self.sh('dumpsys', 'notification', '--noredact', check=False, timeout=60)
+        return parse_notifications(out, self.package)
+
+    def network(self, on):
+        """The emulator's network off (airplane mode, Wi-Fi and mobile data off) or back on."""
+        state = 'disable' if on else 'enable'
+        self.sh('cmd', 'connectivity', 'airplane-mode', state, check=False)
+        for radio in ('wifi', 'data'):
+            self.sh('svc', radio, 'enable' if on else 'disable', check=False)
+        time.sleep(3)
+
+    def relaunch(self):
+        """The app from cold (as a person reopening it): force-stop, then the launcher activity."""
+        self.sh('am', 'force-stop', self.package, check=False)
+        self.launch()
+
+
+def parse_notifications(dumpsys, package):
+    """`dumpsys notification --noredact` → the package's notifications: [{channel, title, text}] where text joins the
+    title, text, big text and sub text extras (`android.title=String (…)`)."""
+    out = []
+    for block in dumpsys.split('NotificationRecord(')[1:]:
+        if f'pkg={package}' not in block.split('\n', 1)[0] and f'pkg={package} ' not in block[:400]:
+            continue
+        channel = re.search(r'channel=(\S+)', block[:2000])
+        fields = {}
+        for key in ('title', 'text', 'bigText', 'subText'):
+            m = re.search(rf'android\.{key}=\S+ \((.*)\)\s*$', block, re.M)
+            if m:
+                fields[key] = m.group(1)
+        out.append({'channel': channel.group(1) if channel else '', 'title': fields.get('title', ''),
+                    'text': ' · '.join(v for v in fields.values() if v)})
+    return out
+
 
 # ---------------------------------------------------------------------------
 # The dry run's stand-in phone (no adb)
@@ -421,6 +459,11 @@ class DryPhone:
             return Screen(nodes, self.HEIGHT)
         b, q = self.bundle, self.query.lower()
         add(b['event']['name'])
+        if getattr(self, 'offline', False):
+            add('Offline · last updated')
+        for line in getattr(self, 'changes', lambda: [])():
+            if self.screen_name == 'Schedule' and not self.detail:
+                add(line)
         if self.preview:
             add('Instant updates on')
         if self.detail:
@@ -477,6 +520,8 @@ class DryPhone:
             self.detail = (action[0], action[1])
         elif action[0] == 'heart':
             self.mine ^= {action[1]}
+            item = next((i for i in self.bundle['schedule'] if i['id'] == action[1]), {})
+            self.prints = {**getattr(self, 'prints', {}), action[1]: (item.get('name'), item.get('start_time'))}
         elif action[0] == 'back':
             self.detail = None
         elif action[0] == 'join' and self.query:
@@ -493,7 +538,7 @@ class DryPhone:
         self.query = text
 
     def pull_to_refresh(self, screen):
-        if self.event:
+        if self.event and not getattr(self, 'offline', False):
             self.bundle = self.api.bundle(self.event['id'])
             if self.detail:
                 kind, item = self.detail
@@ -515,3 +560,27 @@ class DryPhone:
 
     def logcat(self, path):
         pass
+
+    def changes(self):
+        """My schedule's organizer changes as the app words them (MyScheduleText): moved / cancelled."""
+        lines, now = [], {i['id']: i for i in (self.bundle or {}).get('schedule', [])}
+        for item_id, (name, start) in getattr(self, 'prints', {}).items():
+            if item_id not in self.mine:
+                continue
+            item = now.get(item_id)
+            if item is None:
+                lines.append(f'{name} was cancelled.')
+            elif item.get('start_time') != start and item.get('start_time'):
+                lines.append(f'{item["name"]} moved to {self._time(item["start_time"])}.')
+        return lines
+
+    def notifications(self):
+        return None  # no notification shade here: the checks that need one skip
+
+    def network(self, on):
+        self.offline = not on
+
+    def relaunch(self):
+        self.detail, self.query = None, ''
+        if self.event:
+            self.screen_name = 'Home'
