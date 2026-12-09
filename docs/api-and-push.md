@@ -56,7 +56,7 @@ Models tolerate missing and unknown keys everywhere. Coordinates may be `null`: 
 
 `Authorization: Bearer <token>`:
 1. **Play Integrity JWT** — from `/api/v1/attest/android/` after verifying a Play Integrity token (production).
-2. **`BuildConfig.ATTND_API_KEY`** — static fallback for dev/debug/emulator builds, from `local.properties` or the `ATTND_API_KEY` environment variable.
+2. **`BuildConfig.ATTND_API_KEY`** — static fallback for dev/debug/emulator builds, from `local.properties` or the `ATTND_API_KEY` environment variable. A debug build without one uses `AttestedTokenProvider.debugKey`: `journey_api_key` in the device file (`DevicePrefs.journeyApiKey`), which only attnd-web's customer journey writes (its APK is built keyless so nothing it caches holds the key; `docs/ci-and-store.md`).
 
 On a 401 the stored JWT is invalidated and the request is retried once after re-attesting (`AttndApi.send`). After an attestation failure, attestation is not retried for 10 minutes.
 

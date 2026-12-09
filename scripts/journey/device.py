@@ -15,6 +15,7 @@ import zlib
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 ACTIVITY = 'com.arcu.attnd.MainActivity'
@@ -168,8 +169,11 @@ def join_code(url):
 # ---------------------------------------------------------------------------
 
 class Adb:
-    def __init__(self, package, adb=None, serial=None):
+    def __init__(self, package, adb=None, serial=None, api_key=''):
         self.package = package
+        # Written into the device file with the device id (DevicePrefs.journeyApiKey): journey.yml builds the APK
+        # without a key, so neither the APK nor the Gradle caches it keeps hold one. Never printed.
+        self.api_key = api_key
         home = os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or ''
         self.adb = adb or (os.path.join(home, 'platform-tools', 'adb') if home else 'adb')
         self.base = [self.adb] + (['-s', serial] if serial else [])
@@ -219,15 +223,17 @@ class Adb:
 
     def fresh(self, device_id):
         """A first launch: the app's data cleared, permissions granted (no system dialogs), and the CI device id
-        written where the app keeps it (DevicePrefs: `attnd_device.xml`, read before anything is sent)."""
+        written where the app keeps it (DevicePrefs: `attnd_device.xml`, read before anything is sent), with the dev
+        server's static key for a build that has none (`journey_api_key`, debug builds only)."""
         self.sh('input', 'keyevent', 'KEYCODE_HOME', check=False)  # a chooser or browser left by a link
         self.sh('am', 'force-stop', self.package, check=False)
         self.sh('pm', 'clear', self.package)
         for perm in GRANTS:
             self.sh('pm', 'grant', self.package, perm, check=False)
         self.links = self.approve_links()
+        key = (f'    <string name="journey_api_key">{escape(self.api_key)}</string>\n' if self.api_key else '')
         xml = ('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n'
-               f'    <string name="device_id">{device_id}</string>\n</map>\n')
+               f'    <string name="device_id">{device_id}</string>\n{key}</map>\n')
         last = ''
         for _ in range(8):  # right after `pm clear` (and the package-changed broadcasts) run-as can refuse a moment
             write = subprocess.run(self.base + ['exec-in', f"run-as {self.package} sh -c 'mkdir -p shared_prefs && "
@@ -238,6 +244,8 @@ class Adb:
             if device_id in got.stdout.decode(errors='replace'):
                 return
             last = (write.stdout + write.stderr + got.stdout + got.stderr).decode(errors='replace').strip()
+            if self.api_key:
+                last = last.replace(self.api_key, '***')
             time.sleep(1.5)
         raise RuntimeError(f'the CI device id was not written: {last[:200]}')
 
@@ -270,12 +278,15 @@ class Adb:
 
     # -- the screen ---------------------------------------------------------
     def dump(self):
+        """The screen's hierarchy: dump and read it in one adb call (the old file removed first, so a failed dump
+        never returns the previous screen)."""
         last = ''
         for _ in range(4):
-            out = self.sh('uiautomator', 'dump', '/sdcard/journey-ui.xml', check=False, timeout=60)
-            if 'dumped to' in out:
-                xml = self.run('exec-out', 'cat /sdcard/journey-ui.xml')
-                return parse_dump(xml)
+            out = self.run('exec-out', 'rm -f /sdcard/journey-ui.xml; uiautomator dump /sdcard/journey-ui.xml; '
+                                       'cat /sdcard/journey-ui.xml 2> /dev/null', check=False, timeout=60)
+            start = out.find('<?xml') if '<?xml' in out else out.find('<hierarchy')
+            if start >= 0 and '</hierarchy>' in out:
+                return parse_dump(out[start:out.rindex('</hierarchy>') + len('</hierarchy>')])
             last = out.strip()
             time.sleep(1.5)  # "could not get idle state": an animation is running
         raise RuntimeError(f'uiautomator dump failed: {last[:200]}')

@@ -3,10 +3,12 @@
 # (docs/ci-and-store.md → Customer journey). The same emulator setup as scripts/ci/screenshots.sh (KVM, the system
 # libraries newer ubuntu-latest images lack, a Pixel profile), plain sdkmanager / avdmanager, no third-party action.
 #
-#   scripts/journey/emulator.sh start      # optional, first: set up and boot it in the background (returns at once)
+#   scripts/journey/emulator.sh prep       # optional, first: KVM and the system libraries in the background
+#   scripts/journey/emulator.sh start      # optional: set up and boot it in the background (returns at once)
 #   scripts/journey/emulator.sh python3 scripts/journey/run.py app/build/outputs/apk/debug/app-debug.apk
 #
-# `start` lets the boot (apt, sdkmanager, the AVD, ~2 min) run while Gradle builds; the command form waits for that
+# `prep` runs while journey.yml restores the emulator from its cache; `start` lets the boot (sdkmanager, the AVD,
+# the boot itself) run while Gradle builds (it waits for `prep` when that ran); the command form waits for that
 # boot, or does it itself when nothing was started.
 #
 # Env (optional): SYSTEM_IMAGE (default system-images;android-37.0;google_apis;x86_64: Google Play services, no Play
@@ -24,9 +26,10 @@ EMULATOR="$ANDROID_HOME/emulator/emulator"
 ADB="$ANDROID_HOME/platform-tools/adb"
 PID_FILE="$OUT/emulator.pid"
 FAILED_FILE="$OUT/emulator.failed"
+PREP_DONE="$OUT/prep.done"
 mkdir -p "$OUT"
 
-boot() {
+prep_system() {
   if [ -n "${CI:-}" ] && [ -e /dev/kvm ]; then
     echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
       | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -54,6 +57,19 @@ boot() {
     fi
   fi
   echo "$(date +%T) system libraries ready"
+}
+
+boot() {
+  if [ -f "$OUT/emulator-prep.log" ]; then  # `prep` ran: wait for it
+    for _ in $(seq 1 180); do [ -f "$PREP_DONE" ] && break; sleep 2; done
+    cat "$OUT/emulator-prep.log"
+  else
+    prep_system
+  fi
+  if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
+    echo "::error::/dev/kvm is not usable: an x86_64 emulator does not boot without KVM (dry run: JOURNEY_DRY=1)" >&2
+    return 1
+  fi
 
   yes 2> /dev/null | "$SDKMANAGER" --licenses > /dev/null || true
   # Only what's missing is fetched: journey.yml restores the system image and the emulator from the Actions cache.
@@ -86,6 +102,12 @@ boot() {
   echo "$(date +%T) emulator started; device profile $PROFILE"
 }
 
+if [ "${1:-}" = prep ]; then
+  rm -f "$PREP_DONE"
+  ( prep_system || true; touch "$PREP_DONE" ) > "$OUT/emulator-prep.log" 2>&1 < /dev/null &
+  echo "KVM and system libraries in the background (log: $OUT/emulator-prep.log)"
+  exit 0
+fi
 if [ "${1:-}" = start ]; then
   rm -f "$PID_FILE" "$FAILED_FILE"
   ( boot || touch "$FAILED_FILE" ) > "$OUT/emulator-start.log" 2>&1 < /dev/null &

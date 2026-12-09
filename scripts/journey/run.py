@@ -9,12 +9,13 @@ docs/ci-and-store.md → Customer journey). It joins a run the web participant m
 2. Joins it every way a phone can, each from a first launch (`pm clear`, device id `<device_prefix>android-<way>`):
    the universal link (an App Link), the console's "Open in Attnd" intent:// link, the attnd:// scheme, the QR code's
    payload in the code field and the owner's preview link; each must open the run's event.
-3. Joins as the attendee (`<device_prefix>android`) and walks Home, Map, Places, a place, Schedule, an item, the
-   heart, My schedule and Updates; then posts `app.ready`, which the web participant waits for before its console
-   edits.
+3. Joins as the attendee (`<device_prefix>android`) and posts `app.ready`, which the web participant waits for
+   before its console edits.
 4. Follows the web participant's marks (`?since=`) and checks each console edit in the app after a pull to refresh
    (the place added, edited, hidden and deleted, the item's times, the theme, the tabs, the chat's edit, the
-   updates sent now, later and urgent), posting a mark per step as participant `android`.
+   updates sent now, later and urgent), posting a mark per step as participant `android`. While the web has no edit
+   for it to check, it walks the app between them (as the iOS participant): Home, Map, Places, a place, Schedule,
+   an item, the heart, My schedule and Updates.
 5. Posts `participant.done`, which the web participant waits for before its health check. Never cleans up.
 
 Environment:
@@ -45,6 +46,7 @@ CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a
 JOIN_TIMEOUT = 90
 LIST_SCROLLS = 8  # at most this many swipes through a list without a search field (a look stops at the list's end)
 CHECK_EVERY = 2  # seconds between looks (each look starts with a pull to refresh, which waits for the fetch)
+FOLLOW_EVERY = 1  # seconds between reads of the web's marks while there's nothing to check or walk
 CONSOLE_STEPS = ('console.place_add_draft', 'console.place_publish', 'console.place_edit_and_pin',
                  'console.place_hide', 'console.place_delete', 'console.item_add_edit', 'console.item_hide_delete',
                  'console.existing_item_time', 'console.theme', 'console.tabs', 'console.ask_attnd',
@@ -69,14 +71,41 @@ def time_texts(hhmm):
     return {f'{(h % 12) or 12}:{m:02d}', f'{h:02d}:{m:02d}'}
 
 
+class Tracked:
+    """The phone, remembering its last dump until anything acts on it (a tap, key, swipe, intent): a read right after
+    another one with nothing done between them reuses it (each `uiautomator dump` costs ~2 s)."""
+
+    PASSIVE = frozenset({'screenshot', 'logcat', 'resolve'})
+
+    def __init__(self, phone):
+        self._phone, self.last = phone, None
+
+    def dump(self):
+        self.last = self._phone.dump()
+        return self.last
+
+    def __getattr__(self, name):
+        attr = getattr(self._phone, name)
+        if not callable(attr) or name in self.PASSIVE:
+            return attr
+
+        def acting(*args, **kwargs):
+            self.last = None
+            return attr(*args, **kwargs)
+        return acting
+
+
 class Participant:
     def __init__(self, *, phone, api, rec, att, event, prefix):
-        self.phone, self.api, self.rec, self.att, self.event, self.prefix = phone, api, rec, att, event, prefix
+        self.phone, self.api, self.rec, self.att, self.event, self.prefix = Tracked(phone), api, rec, att, event, prefix
         self.name = event['name']
         self.short = self.name[:18]
 
     # -- helpers ------------------------------------------------------------
-    def screen(self):
+    def screen(self, cached=False):
+        """A dump of the screen; `cached`: the last one when nothing acted on the phone since."""
+        if cached and self.phone.last is not None:
+            return self.phone.last
         return self.phone.dump()
 
     def settle(self, want, timeout=JOIN_TIMEOUT):
@@ -99,13 +128,15 @@ class Participant:
         return self.settle(lambda s: s.has(self.short) and s.nav('Home') is not None, timeout)
 
     def tab(self, label):
-        s = self.screen()
+        s = self.screen(cached=True)
         if s.find('Back', desc_only=True):  # a detail is open: back to its list
             self.phone.back()
             s = self.screen()
         node = s.nav(label)
         if node is None:
             raise Skip(f'no {label} tab (tabs: {", ".join(s.nav_labels())})')
+        if node.is_selected():  # already there: no tap, no second dump
+            return s
         self.phone.tap(node)
         return self.screen()
 
@@ -170,7 +201,7 @@ class Participant:
 
     def refresh_any(self, tab):
         """Pull `tab` to refresh, or Schedule / Home when it's gone (each list refreshes the whole bundle)."""
-        s = self.screen()
+        s = self.screen(cached=True)
         if s.find('Back', desc_only=True):  # a detail is open: its list's tab bar shows after going back
             self.phone.back()
             s = self.screen()
@@ -244,81 +275,106 @@ class Participant:
             del s
 
     # -- 3. around the app ---------------------------------------------------
-    def tour(self):
-        truth = self.att.bundle(self.event['id'])
+    def join(self):
+        """The attendee for the rest of the run (`<prefix>android`): joined before `app.ready`, so the console checks
+        look at an attendee's app (the preview phone before it sees drafts)."""
         with self.rec.step('app.join') as facts:
-            self.fresh_join('')  # the attendee for the rest of the run: <prefix>android
+            self.fresh_join('')
             facts['device'] = f'{self.prefix}android'
             assert self.phone.view(self.event['links']['universal'], self.phone.package), 'the link did not open'
             s = self.joined()
             facts['tabs'] = ', '.join(s.nav_labels())
-        with self.rec.step('app.home') as facts:
-            s = self.tab('Home')
-            assert s.has(self.short), f'Home doesn\'t show {self.name!r}'
-            facts['texts'] = len(s.texts())
-        with self.rec.step('app.map') as facts:
-            s = self.tab('Map')
-            node = s.nav('Map')
-            assert node is not None and (node.is_selected() or s.find('Google Map') or s.find('Search')), \
-                'the Map tab did not open'
-            facts['pins'] = sum(1 for loc in truth['locations'] if loc.get('latitude') is not None)
+
+    def tour(self):
+        """The app's screens, as tasks `follow` runs while the web participant has no edit for this phone to check
+        (app.ready comes right after the joins, so the web's edits don't wait for the tour; as the iOS participant).
+        A place and its detail, and an item, its heart and My schedule, run back to back (one search each)."""
+        truth = self.att.bundle(self.event['id'])
         place = next((loc for loc in truth['locations']), None)
-        with self.rec.step('app.places') as facts:
-            if not place:
-                raise Skip('the event has no places')
-            s = self.shows('Places', 'Search locations', place['name'])
-            assert s is not None, f'{place["name"]!r} isn\'t in Places'
-            facts['place'] = place['name']
-        with self.rec.step('app.place_detail') as facts:
-            if not place:
-                raise Skip('the event has no places')
-            s = self.shows('Places', 'Search locations', place['name'])
-            assert s is not None, f'{place["name"]!r} isn\'t in Places'
-            self.phone.tap(s.find(place['name'], exact=True) or s.find(place['name']))
-            s = self.screen()
-            assert s.has(place['name']), 'the place\'s detail did not open'
-            if place.get('description'):
-                facts['description_shown'] = s.has(place['description'][:30])
         now = datetime.now().astimezone().isoformat()
         items = sorted((i for i in truth['schedule'] if i.get('start_time')), key=lambda i: i['start_time'])
         item = next((i for i in items if (i.get('end_time') or i['start_time']) >= now), items[-1] if items else None)
-        with self.rec.step('app.schedule') as facts:
-            if not item:
-                raise Skip('the event has no timed items')
-            s = self.shows('Schedule', 'Search schedule', item['name'])
-            assert s is not None, f'{item["name"]!r} isn\'t in Schedule'
-            facts['item'] = item['name']
-        with self.rec.step('app.heart') as facts:
-            if not item:
-                raise Skip('the event has no timed items')
-            s = self.shows('Schedule', 'Search schedule', item['name'])
-            assert s is not None, f'{item["name"]!r} isn\'t in Schedule'
-            self.phone.tap(s.find(item['name'], exact=True) or s.find(item['name']))
-            s = self.screen()
-            heart = s.find(f'Add {item["name"]} to my schedule', desc_only=True) or s.find('to my schedule',
-                                                                                         desc_only=True)
-            assert heart is not None, 'no heart on the item\'s detail'
-            self.phone.tap(heart)
-            s = self.screen()
-            assert s.find('In my schedule', desc_only=True), 'the heart did not fill'
-            facts['item'] = item['name']
-        with self.rec.step('app.my_schedule') as facts:
-            if not item:
-                raise Skip('the event has no timed items')
-            s = self.tab('Schedule')
-            node = s.find('Search schedule')
-            if node is not None:  # an empty search shows My schedule first
-                self.phone.tap(node)
-                self.phone.type_text('')
+
+        def home():
+            with self.rec.step('app.home') as facts:
+                s = self.tab('Home')
+                assert s.has(self.short), f'Home doesn\'t show {self.name!r}'
+                facts['texts'] = len(s.texts())
+
+        def map_tab():
+            with self.rec.step('app.map') as facts:
+                s = self.tab('Map')
+                node = s.nav('Map')
+                assert node is not None and (node.is_selected() or s.find('Google Map') or s.find('Search')), \
+                    'the Map tab did not open'
+                facts['pins'] = sum(1 for loc in truth['locations'] if loc.get('latitude') is not None)
+
+        def places():
+            listed = None
+            with self.rec.step('app.places') as facts:
+                if not place:
+                    raise Skip('the event has no places')
+                listed = self.shows('Places', 'Search locations', place['name'])
+                assert listed is not None, f'{place["name"]!r} isn\'t in Places'
+                facts['place'] = place['name']
+            with self.rec.step('app.place_detail') as facts:
+                if not place:
+                    raise Skip('the event has no places')
+                s = self.screen(cached=True) if listed is not None else None
+                if s is None or not s.has(place['name']):  # Places didn't list it: look again (a Skip says why)
+                    s = self.shows('Places', 'Search locations', place['name'])
+                    assert s is not None, f'{place["name"]!r} isn\'t in Places'
+                self.phone.tap(s.find(place['name'], exact=True) or s.find(place['name']))
                 s = self.screen()
-            assert s.has('My schedule') and s.has(item['name']), 'My schedule doesn\'t list the hearted item'
-        with self.rec.step('app.updates') as facts:
-            s = self.tab('Updates')
-            sent = [n['title'] for n in truth.get('notifications', [])][:3]
-            missing = [t for t in sent if not s.has(t)]
-            facts.update(updates=len(truth.get('notifications', [])), missing=len(missing))
-            assert not missing, f'Updates doesn\'t show {missing}'
-        self.rec.skip('app.push', NO_PUSH)
+                assert s.has(place['name']), 'the place\'s detail did not open'
+                if place.get('description'):
+                    facts['description_shown'] = s.has(place['description'][:30])
+
+        def schedule():
+            listed = None
+            with self.rec.step('app.schedule') as facts:
+                if not item:
+                    raise Skip('the event has no timed items')
+                listed = self.shows('Schedule', 'Search schedule', item['name'])
+                assert listed is not None, f'{item["name"]!r} isn\'t in Schedule'
+                facts['item'] = item['name']
+            with self.rec.step('app.heart') as facts:
+                if not item:
+                    raise Skip('the event has no timed items')
+                s = self.screen(cached=True) if listed is not None else None
+                if s is None or not s.has(item['name']):
+                    s = self.shows('Schedule', 'Search schedule', item['name'])
+                    assert s is not None, f'{item["name"]!r} isn\'t in Schedule'
+                self.phone.tap(s.find(item['name'], exact=True) or s.find(item['name']))
+                s = self.screen()
+                heart = s.find(f'Add {item["name"]} to my schedule', desc_only=True) or s.find('to my schedule',
+                                                                                             desc_only=True)
+                assert heart is not None, 'no heart on the item\'s detail'
+                self.phone.tap(heart)
+                s = self.screen()
+                assert s.find('In my schedule', desc_only=True), 'the heart did not fill'
+                facts['item'] = item['name']
+            with self.rec.step('app.my_schedule') as facts:
+                if not item:
+                    raise Skip('the event has no timed items')
+                s = self.cleared(self.tab('Schedule'))
+                node = s.find('Search schedule')
+                if node is not None:  # an empty search shows My schedule first
+                    self.phone.tap(node)
+                    self.phone.type_text('')
+                    s = self.screen()
+                assert s.has('My schedule') and s.has(item['name']), 'My schedule doesn\'t list the hearted item'
+
+        def updates():
+            with self.rec.step('app.updates') as facts:
+                s = self.tab('Updates')
+                sent = [n['title'] for n in truth.get('notifications', [])][:3]
+                missing = [t for t in sent if not s.has(t)]
+                facts.update(updates=len(truth.get('notifications', [])), missing=len(missing))
+                assert not missing, f'Updates doesn\'t show {missing}'
+            self.rec.skip('app.push', NO_PUSH)
+
+        return [home, map_tab, places, schedule, updates]
 
     # -- 4. the console's edits ----------------------------------------------
     def place_shown(self, name):
@@ -346,8 +402,9 @@ class Participant:
         """One web console step the app must show; raises AssertionError (failed) or Skip."""
         place, item, title = detail.get('place'), detail.get('item'), detail.get('title')
         out = {}
-        if place and self.screen().nav('Places') is None:  # console.tabs turned it off; it doesn't come back here
-            raise Skip(f'no Places tab (tabs: {", ".join(self.screen().nav_labels())}) to find {place!r} in')
+        s = self.screen()  # fresh: the app may have refreshed (its 60 s poll) since the last look; the look reuses it
+        if place and s.nav('Places') is None:  # console.tabs turned it off; it doesn't come back here
+            raise Skip(f'no Places tab (tabs: {", ".join(s.nav_labels())}) to find {place!r} in')
         if step == 'console.place_add_draft':
             self.refresh('Places')
             assert not self.place_shown(place), 'an unpublished place shows in the app'
@@ -402,9 +459,11 @@ class Participant:
             assert not s.has(title), 'the scheduled update shows before its time'
         return out
 
-    def follow(self, timeout):
-        """Check each console step the web participant finishes, until the last one or the web's health step. A step it
-        finished before this phone's app.ready (the edits go ahead with the first ready phone) is skipped as late."""
+    def follow(self, timeout, tasks=()):
+        """Check each console step the web participant finishes, until the last one or the web's health step; while
+        there's nothing to check, run the next of `tasks` (the tour). A step it finished before this phone's app.ready
+        (the edits go ahead with the first ready phone) is skipped as late."""
+        tasks = list(tasks)
         seq, handled, deadline = 0, set(), time.monotonic() + timeout
         ready_seq = self.rec.seqs.get('app.ready') or 0
         while time.monotonic() < deadline and len(handled) < len(CONSOLE_STEPS):
@@ -414,11 +473,13 @@ class Participant:
                 seq = max(seq, m['seq'])
                 if m['participant'] == 'web':
                     web[m['step']] = m
+            checked = False
             for step in CONSOLE_STEPS:
                 m = web.get(step)
                 if step in handled or not m or m['status'] == 'reached':
                     continue
                 handled.add(step)
+                checked = True
                 if m['status'] != 'done':
                     self.rec.skip(step, f'the web step {m["status"]}: {str(m["detail"].get("detail", ""))[:120]}')
                     continue
@@ -430,10 +491,15 @@ class Participant:
                     facts.update(self.check(step, m['detail'] or {}))
             if 'after.health' in web or 'apps.done' in web:
                 break
-            time.sleep(3)
+            if tasks and not checked:
+                tasks.pop(0)()  # the web has nothing for this phone right now: the next screens of the tour
+            elif not checked:
+                time.sleep(FOLLOW_EVERY)
         for step in CONSOLE_STEPS:
             if step not in handled:
                 self.rec.skip(step, 'the web participant never finished this step')
+        for task in tasks:  # the tour's rest, if the web finished first
+            task()
 
 
 def wait_event(api, timeout):
@@ -465,7 +531,8 @@ def main():
     api = RunApi(server, key, token)
     run = api.run()
     prefix = run['device_prefix']
-    phone = DryPhone(package, lambda device: AttendeeApi(server, api_key, device)) if dry else Adb(package)
+    phone = DryPhone(package, lambda device: AttendeeApi(server, api_key, device)) if dry else Adb(package,
+                                                                                               api_key=api_key)
     rec = Recorder(api, out, phone)
     print(f'Run {token} against {urlsplit(server).hostname}; {"dry run (no adb)" if dry else "adb"}; '
           f'devices {prefix}android…', flush=True)
@@ -490,10 +557,12 @@ def main():
             p = Participant(phone=phone, api=api, rec=rec, att=AttendeeApi(server, api_key, f'{prefix}android-api'),
                             event=run['event'], prefix=prefix)
             p.joins()
-            p.tour()
+            p.join()
+            # Ready right after the joins: the web's edits (and its wait for this phone) start sooner; the tour runs
+            # between the edits (`follow`).
             with rec.step('app.ready', shot=False) as facts:
                 facts['failed_so_far'] = rec.totals()['failed']
-            p.follow(int(os.getenv('JOURNEY_FOLLOW_TIMEOUT') or 3600))
+            p.follow(int(os.getenv('JOURNEY_FOLLOW_TIMEOUT') or 3600), p.tour())
     finally:
         totals = rec.totals()
         api.mark('participant.done', 'failed' if totals['failed'] else 'done',

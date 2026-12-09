@@ -68,6 +68,10 @@ class AttndApplication : Application() {
         val prefs = DevicePrefs(this)
         // Before anything builds a URL: the test server picked in Options (dev and debug builds), else the build's.
         ServerHost.install(ServerSwitch.resolve(BuildConfig.ATTND_SERVER, prefs.serverChoice, BuildConfig.DEV))
+        // A debug build without a static key (the customer journey's): the key the journey wrote into the device file.
+        if (BuildConfig.DEBUG && BuildConfig.ATTND_API_KEY.isEmpty()) {
+            AttestedTokenProvider.debugKey = prefs.journeyApiKey.orEmpty()
+        }
         // Logging first (spec §2), so everything after it can log: logcat + the ring buffer.
         LogContext.process = LogContext.Process(
             env = LogContext.env(BuildConfig.BUILD_TYPE, ServerHost.host),

@@ -300,6 +300,13 @@ class DevicePrefs(context: Context) {
         get() = identity.getString(KEY_SERVER_CHOICE, null)
         set(value) = identity.edit(commit = true) { if (value == null) remove(KEY_SERVER_CHOICE) else putString(KEY_SERVER_CHOICE, value) }
 
+    /**
+     * Debug builds: the dev server's static key, written into the device file by attnd-web's customer journey
+     * (its CI build carries none; [com.arcu.attnd.data.AttestedTokenProvider.debugKey]). Null everywhere else.
+     */
+    val journeyApiKey: String?
+        get() = identity.getString(KEY_JOURNEY_API_KEY, null)?.takeIf { it.isNotBlank() }
+
     companion object {
         const val PREFS_NAME = "attnd_prefs"
         private const val KEY_SERVER_CHOICE = "server_choice"
@@ -349,3 +356,6 @@ class DevicePrefs(context: Context) {
 
 /** API-026: [DevicePrefs.previewEventId] (kept apart from the companion's keys). */
 private const val KEY_PREVIEW_EVENT = "preview_event_id"
+
+/** [DevicePrefs.journeyApiKey]: the name scripts/journey/device.py writes. */
+private const val KEY_JOURNEY_API_KEY = "journey_api_key"
