@@ -595,7 +595,10 @@ class Participant:
                                                     lambda: self.schedule_has(f'{item} was cancelled'), 'Schedule')
             else:  # no My schedule section (above): the item gone from Schedule
                 out['organizer_change'] = 'not shown: no My schedule section in this event\'s Schedule tab'
-                out['seconds'], _ = self.eventually(f'{item} gone', lambda: self.top_row(item) is None, 'Schedule')
+                # As a row of its own: the planner's "Replace <item> with this?" snackbar (an overlap with another
+                # hearted item) can still name it.
+                out['seconds'], _ = self.eventually(f'{item} gone', lambda: (
+                    lambda r: r is None or r.find(item, exact=True) is None)(self.top_row(item)), 'Schedule')
             if live() is not None and self.live_follows:
                 self.eventually('the Live Update without the cancelled item', gone, 'Schedule', timeout=60)
             if live() is not None:
