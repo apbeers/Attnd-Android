@@ -135,6 +135,7 @@ enum class LogEvent(
     UI_BANNER("ui.banner", LogCategory.UI, LogLevel.DEBUG, listOf("kind", "shown"), setOf("kind", "shown")),
     UI_ERROR_SHOWN("ui.error.shown", LogCategory.UI, LogLevel.WARNING, listOf("kind"), setOf("kind", "status")),
     UI_HANG("ui.hang", LogCategory.UI, LogLevel.WARNING, listOf("ms"), setOf("ms")),
+    UI_LAYOUT_LOOP("ui.layout_loop", LogCategory.UI, LogLevel.WARNING, listOf("view", "changes"), setOf("view", "changes")),
     UI_SCREEN("ui.screen", LogCategory.UI, LogLevel.DEBUG, listOf("name"), setOf("name", "id"));
 
     companion object {
