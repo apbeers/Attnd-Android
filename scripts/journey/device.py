@@ -403,6 +403,7 @@ class DryPhone:
     def fresh(self, device_id):
         self.device_id, self.api = device_id, self.api_factory(device_id)
         self.event = self.bundle = self.detail = None
+        self.tab_details = {}
         self.screen_name, self.query, self.preview, self.mine = 'none', '', False, set()
 
     def resolve(self, url):
@@ -514,8 +515,10 @@ class DryPhone:
         action = node.action or ()
         if not action:
             return
-        if action[0] == 'tab':
-            self.screen_name, self.detail, self.query = action[1], None, ''
+        if action[0] == 'tab':  # as the app: each tab keeps its own detail (a tab tapped again shows it again)
+            self.tab_details = {**getattr(self, 'tab_details', {}), self.screen_name: self.detail}
+            self.screen_name, self.query = action[1], ''
+            self.detail = self.tab_details.get(action[1])
         elif action[0] in ('place', 'item'):
             self.detail = (action[0], action[1])
         elif action[0] == 'heart':

@@ -138,17 +138,40 @@ class Participant:
         return self.settle(lambda s: s.has(self.short) and s.nav('Home') is not None, timeout)
 
     def tab(self, label):
-        s = self.screen(cached=True)
-        if s.find('Back', desc_only=True):  # a detail is open: back to its list
+        """`label`'s tab at its root list. Each tab keeps its own list / detail state, so tapping a tab can bring back
+        a detail an earlier step left open on it (e.g. app.place_detail's place): every detail is closed before and
+        after the tap, so a look always starts from the list (a pull to refresh on a detail does nothing)."""
+        s = self.to_root(self.screen(cached=True))
+        for _ in range(2):  # closing a detail can land on another tab: tap ours again
+            node = s.nav(label)
+            if node is None:
+                raise Skip(f'no {label} tab (tabs: {", ".join(s.nav_labels())})')
+            if node.is_selected():  # already there: no tap, no second dump
+                return s
+            self.phone.tap(node)
+            s = self.to_root(self.screen())
+        return s
+
+    def to_root(self, s, tries=3):
+        """The screen with every open detail closed: its own back arrow ("Back", the pane's navigateBack) is tapped
+        until none shows, then the system Back key as a last resort."""
+        for _ in range(tries):
+            back = s.find('Back', exact=True, desc_only=True)
+            if back is None:
+                return s
+            self.phone.tap(back)
+            s = self.screen()
+        if s.find('Back', exact=True, desc_only=True):
             self.phone.back()
             s = self.screen()
-        node = s.nav(label)
-        if node is None:
-            raise Skip(f'no {label} tab (tabs: {", ".join(s.nav_labels())})')
-        if node.is_selected():  # already there: no tap, no second dump
-            return s
-        self.phone.tap(node)
-        return self.screen()
+        return s
+
+    def close_detail(self):
+        """[to_root] between a tour step and the next: a failure here is the next look's to report (tab() closes it)."""
+        try:
+            self.to_root(self.screen())
+        except Exception as exc:  # e.g. a failed dump: the next step's tab() tries again
+            print(f'  (detail not closed: {exc})', flush=True)
 
     def cleared(self, s):
         """The screen with its search field emptied: a typed query hides the field's placeholder (the field's only
@@ -212,10 +235,7 @@ class Participant:
 
     def refresh_any(self, tab):
         """Pull `tab` to refresh, or Schedule / Home when it's gone (each list refreshes the whole bundle)."""
-        s = self.screen(cached=True)
-        if s.find('Back', desc_only=True):  # a detail is open: its list's tab bar shows after going back
-            self.phone.back()
-            s = self.screen()
+        s = self.to_root(self.screen(cached=True))  # a detail open: its list's tab bar shows once it's closed
         self.refresh(tab if s.nav(tab) else 'Schedule' if s.nav('Schedule') else 'Home')
 
     def fresh_join(self, way):
@@ -340,6 +360,7 @@ class Participant:
                 assert s.has(place['name']), 'the place\'s detail did not open'
                 if place.get('description'):
                     facts['description_shown'] = s.has(place['description'][:30])
+            self.close_detail()  # after its screenshot: the Places tab opens on its list for the console's checks
 
         def schedule():
             listed = None
@@ -365,6 +386,7 @@ class Participant:
                 s = self.screen()
                 assert s.find('In my schedule', desc_only=True), 'the heart did not fill'
                 facts['item'] = item['name']
+            self.close_detail()  # the item's, after its screenshot: Schedule opens on its list
             with self.rec.step('app.my_schedule') as facts:
                 if not item:
                     raise Skip('the event has no timed items')
@@ -441,7 +463,10 @@ class Participant:
                 if not s:
                     return None
                 self.phone.tap(s.find(place, exact=True) or s.find(place))
-                return self.screen().has(words)
+                s = self.screen()
+                shown = s.has(words)
+                self.to_root(s)  # closed: the next look (and step) starts from the Places list
+                return shown
             out['seconds'], _ = self.eventually(f'"{words}" on {place}', edited, 'Places')
         elif step in ('console.place_hide', 'console.place_delete'):
             out['seconds'], _ = self.eventually('the place gone', lambda: not self.place_shown(place), 'Places')
@@ -537,7 +562,7 @@ class Participant:
             assert heart is not None, f'no heart on {name!r}'
             self.phone.tap(heart)
             assert self.screen().find('In my schedule', desc_only=True), f'the heart on {name!r} did not fill'
-        self.phone.back()
+        self.to_root(self.screen())
 
     def pushed(self, check):
         """With FCM: seconds until `check()` holds without touching the app (a content_updated push refreshed it; the
