@@ -84,7 +84,7 @@ app/
       net/HttpClient.kt           #   HttpURLConnection client (no caching, so 304s reach us)
       api/AttndApi.kt             #   v2 endpoints; 401 → re-attest → retry once; ETag/If-None-Match
       api/ApiDtos.kt              #   @Serializable response wire format (all fields nullable) + ApiJson config
-      api/ApiRequests.kt          #   @Serializable request bodies (join, leave, device, usage): written, never decoded
+      api/ApiRequests.kt          #   @Serializable request bodies (join, leave, device, usage, API-033 answer report): written, never decoded
       api/LenientJson.kt          #   Lenient decoding: a value of the wrong type is dropped, never the response (iOS `lenient`)
       api/ApiMapper.kt            #   DTO → domain, applying defaults
       api/ContextMapper.kt        #   Lenient JsonElement decoding: API-018 context, API-023 theme, API-027 live_activity
@@ -148,6 +148,7 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `data/log/PerfRecorder.kt` | API-014 perf counts into the usage batch |
 | `data/log/PermissionLog.kt` | Logs permission answers where they were asked |
 | `data/net/ServerHost.kt` | The API host of this process (`BuildConfig.ATTND_SERVER`, or the test server chosen in Options) |
+| `domain/AnswerReport.kt` | API-033 "Report this answer": reasons, which turns, the answer's visible text, log fields |
 | `domain/AppUpdate.kt` | API-003: required update (the update screen) or available (a banner) |
 | `domain/Banners.kt` | The status pills (`StatusBadges.all`) and the swipe-up-to-dismiss rule |
 | `domain/JoinErrors.kt` | API-025: what the launch screen says when a join is refused (`event_full_free`) |
@@ -165,7 +166,8 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `ui/assistant/AssistantController.kt` | The chat's turns, proposals, the executor, the model's tool loop, live hints |
 | `ui/assistant/AssistantIntents.kt` | The system sheets the assistant hands off to (share, Maps) |
 | `ui/assistant/MiniMap.kt` | The lite-mode mini map with numbered stops and legs; `QrImage` |
-| `ui/assistant/PlanChat.kt` | Ask Attnd's chat (bubbles, working / done lines, components, proposal and Undo cards, composer, Your Day) |
+| `ui/assistant/PlanChat.kt` | Ask Attnd's chat (bubbles, working / done lines, components, proposal and Undo cards, composer, Your Day, the answer's report menu) |
+| `ui/assistant/ReportAnswerSheet.kt` | API-033: the "Report this answer" bottom sheet (reasons, note, Send) |
 | `ui/components/Banners.kt` | The pills and banners on screen, `SwipeUpToDismiss`, Reduce Motion |
 | `ui/components/Common.kt` | Shared small pieces (`rememberNow`, `rememberCountdownSeconds` / `CountdownClock`, chips, …) |
 | `ui/components/FoldAwareBox.kt` | The window's hinges in a container's own coordinates (`FoldPosture`) |

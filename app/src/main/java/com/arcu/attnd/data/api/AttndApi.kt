@@ -135,6 +135,10 @@ class AttndApi(
     suspend fun registerDevice(request: DeviceRequest): StatusResponseDto =
         post("devices/", ApiJson.encodeToString(DeviceRequest.serializer(), request))
 
+    /** API-033: "Report this answer" for an Ask Attnd answer of [eventId]. */
+    suspend fun reportAnswer(eventId: Int, request: AnswerReportRequest): StatusResponseDto =
+        post("events/$eventId/assistant/reports/", ApiJson.encodeToString(AnswerReportRequest.serializer(), request))
+
     /** API-005: anonymous usage counts for [eventId]. Never carries a device id. */
     suspend fun sendUsage(eventId: Int, request: UsageRequest): UsageResponseDto =
         decode(

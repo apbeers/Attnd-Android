@@ -53,3 +53,18 @@ data class UsageEntryDto(
     /** ISO 8601 UTC start of the 5-minute window the counts fell in. */
     val at: String? = null,
 )
+
+/**
+ * `POST events/<id>/assistant/reports/` (API-033): "Report this answer". [answer] is the answer as shown (the server
+ * cuts it at 8,000); [reason] one of `wrong` / `harmful` / `inappropriate` / `other` or left out. Never logged.
+ */
+@Serializable
+data class AnswerReportRequest(
+    val answer: String,
+    val question: String? = null,
+    val reason: String? = null,
+    val note: String? = null,
+    @SerialName("device_id") val deviceId: String? = null,
+    val platform: String = PLATFORM,
+    @SerialName("app_version") val appVersion: String? = null,
+)

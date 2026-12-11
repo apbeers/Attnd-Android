@@ -146,6 +146,15 @@ run as plain JSON text:
 - "add X to my calendar" answers "Attnd doesn't add things to your calendar." (+ Share my plan); `add_to_calendar` is
   in `ActionName.NEVER_AVAILABLE`. Schedule details have Share; no "Ask about this" (the pure `AssistantFlow.askAbout`
   stays, tested).
+- **Report this answer** (API-033, shared spec §14a): every finished answer turn with more than chips has a small
+  flag button under it (and a long press on the turn) opening a menu with **Report this answer**, "Reported" once sent
+  from this chat (`AssistantState.reportedTurns`, not stored). It opens `ReportAnswerSheet` (a Material 3 bottom sheet:
+  the four reasons as radio buttons, none chosen at first; an optional note ≤ 1,000; Cancel / Send). Send →
+  `AssistantController.report` → `EventRepository.reportAnswer` posts the turn's visible text
+  (`AnswerReport.answerText`: text, then each component's title and names), the message it answered, the reason and
+  note in the background (one retry on a network error, nothing kept across launches), logs `assistant.report`
+  (result, reason, `answer_len`; never the text), and the chat's snackbar says "Thanks, the Attnd team will look at
+  it." whatever the result. Never in screenshot mode. Tests: `AnswerReportTest`.
 
 ## Share links
 

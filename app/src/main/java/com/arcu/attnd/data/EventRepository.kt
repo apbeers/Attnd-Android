@@ -1,5 +1,6 @@
 package com.arcu.attnd.data
 
+import com.arcu.attnd.data.api.AnswerReportRequest
 import com.arcu.attnd.data.api.ApiMapper
 import com.arcu.attnd.data.api.AttndApi
 import com.arcu.attnd.data.api.DeviceRequest
@@ -7,6 +8,7 @@ import com.arcu.attnd.data.api.JoinRequest
 import com.arcu.attnd.data.api.LeaveRequest
 import com.arcu.attnd.data.net.ApiException
 import com.arcu.attnd.data.prefs.DevicePrefs
+import com.arcu.attnd.domain.AnswerReport
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.AppUpdate
 import com.arcu.attnd.domain.Event
@@ -192,6 +194,34 @@ class EventRepository(
 
     /** The device id; on an install's first launch it waits until the launch resolved it (`DevicePrefs.deviceId`). */
     private suspend fun deviceId(): String = prefs.deviceId()
+
+    /**
+     * API-033 "Report this answer" for the joined event: posts it, retrying once on a network error (nothing is kept
+     * for later), and logs `assistant.report` (never the text). The caller thanks the person whatever comes back.
+     */
+    suspend fun reportAnswer(answer: String, question: String?, reason: AnswerReport.Reason?, note: String?): AnswerReport.Result =
+        withContext(io) {
+            val eventId = prefs.eventId ?: return@withContext AnswerReport.Result.FAILED.also {
+                AppLog.info(LogEvent.ASSISTANT_REPORT, "Answer report not sent: no event", mapOf("result" to it.wire) + AnswerReport.logFields(reason, answer))
+            }
+            val request = AnswerReportRequest(
+                answer = answer,
+                question = question?.takeIf { it.isNotBlank() },
+                reason = reason?.wire,
+                note = note?.trim()?.take(AnswerReport.NOTE_MAX)?.takeIf { it.isNotEmpty() },
+                deviceId = deviceId(),
+                appVersion = appVersion,
+            )
+            var outcome = runSuspendCatching { api.reportAnswer(eventId, request) }
+            if (outcome.exceptionOrNull() is IOException) outcome = runSuspendCatching { api.reportAnswer(eventId, request) }
+            val result = when {
+                outcome.isSuccess -> AnswerReport.Result.SENT
+                outcome.exceptionOrNull() is ApiException -> AnswerReport.Result.REFUSED
+                else -> AnswerReport.Result.FAILED
+            }
+            AppLog.info(LogEvent.ASSISTANT_REPORT, "Answer report ${result.wire}", mapOf("result" to result.wire) + AnswerReport.logFields(reason, answer))
+            result
+        }
 
     /** The device id when already resolved (Options → About & support), else null; never waits. */
     val storedDeviceId: String? get() = prefs.storedDeviceId
