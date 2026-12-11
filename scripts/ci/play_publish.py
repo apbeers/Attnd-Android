@@ -373,8 +373,17 @@ def main():
                 print(f'Attempt {attempt} failed, retrying with a new edit: {err}', file=sys.stderr)
                 time.sleep(30 * attempt)
     except PlayError as err:
+        # Also as an annotation: the run's annotations are readable through the REST API when its logs are not.
+        if os.environ.get('GITHUB_ACTIONS'):
+            print(f'::error title=Play publish::{str(err)[:2000]}'.replace('\n', '%0A'))
         sys.exit(str(err))
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as err:
+        # A network failure or an unreadable answer: annotate it too, then fail as before.
+        if os.environ.get('GITHUB_ACTIONS'):
+            print(f'::error title=Play publish::{type(err).__name__}: {str(err)[:1500]}')
+        raise
