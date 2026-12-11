@@ -4,18 +4,22 @@
      API-013: diagnostics (the log ring buffer in filesDir/logs/ and the debug session / upload cursors
      in attnd_diagnostics.xml) belong to this install only.
      The device id (attnd_device.xml) is never backed up or transferred, so two phones never share
-     one; a reinstall on the same phone gets it back from Block Store (cloud backup off). -->
+     one; a reinstall on the same phone gets it back from Block Store (cloud backup off).
+     The attestation JWT and its failure backoff (attnd_attestation.xml) are tied to this phone's
+     Play Integrity verdict, so they are never restored onto another one. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="images/" />
         <exclude domain="file" path="logs/" />
         <exclude domain="sharedpref" path="attnd_diagnostics.xml" />
         <exclude domain="sharedpref" path="attnd_device.xml" />
+        <exclude domain="sharedpref" path="attnd_attestation.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="images/" />
         <exclude domain="file" path="logs/" />
         <exclude domain="sharedpref" path="attnd_diagnostics.xml" />
         <exclude domain="sharedpref" path="attnd_device.xml" />
+        <exclude domain="sharedpref" path="attnd_attestation.xml" />
     </device-transfer>
 </data-extraction-rules>

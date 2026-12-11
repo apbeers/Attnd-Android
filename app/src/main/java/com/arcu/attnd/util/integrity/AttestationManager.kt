@@ -6,6 +6,8 @@ import com.arcu.attnd.data.attest.AndroidAttestRequest
 import com.arcu.attnd.data.attest.AttestationApi
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.LogEvent
+import com.arcu.attnd.domain.RetryBackoff
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,8 +29,11 @@ import java.util.Base64
  *
  * Subsequent calls return the cached JWT until it expires or is invalidated.
  * If Play Integrity is unavailable (emulator, no Play Services), returns null
- * and AttestedTokenProvider falls back to the static ATTND_API_KEY. After a failure,
- * attestation is not retried for [FAILURE_BACKOFF_MS] so every request doesn't pay for it.
+ * and AttestedTokenProvider falls back to the static ATTND_API_KEY. After a failure, Play Integrity
+ * is not asked again for [RetryBackoff.attestRetryMs] (10 min, doubling, at most 1 h): requests in
+ * between, and the 401s they get, return null at once. Only a successful attestation resets the
+ * backoff (a 401 never does), so a phone that can't attest never hammers Google's daily quota or
+ * the server. The failure count and time are kept in the preferences, so a restart doesn't reset them.
  *
  * Thread safety: a Mutex ensures only one attestation flow runs at a time even
  * when multiple coroutines call getToken() concurrently.
@@ -37,16 +42,21 @@ object AttestationManager {
 
     private const val PREFS_NAME = "attnd_attestation"
     private const val KEY_JWT = "jwt"
-    private const val FAILURE_BACKOFF_MS = 10 * 60 * 1000L
+    private const val KEY_FAILURES = "failures"
+    private const val KEY_LAST_FAILURE_AT = "last_failure_at"
 
     // Expires 60 s early to handle clock skew and propagation lag
     private const val EXPIRY_BUFFER_SECONDS = 60L
 
     private var appContext: Context? = null
-    private var deviceIdProvider: () -> String = { "" }
+    private var deviceIdProvider: suspend () -> String = { "" }
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mutex = Mutex()
     private val attestApi = AttestationApi()
+
+    /** Failed attestations since the last success, and when the last one failed (restored by [init]). */
+    @Volatile
+    private var failures = 0
 
     @Volatile
     private var lastFailureAt = 0L
@@ -54,9 +64,12 @@ object AttestationManager {
     // MARK: - Public API
 
     /** Call once from Application.onCreate(), before any API request. */
-    fun init(context: Context, deviceId: () -> String) {
+    fun init(context: Context, deviceId: suspend () -> String) {
         appContext = context.applicationContext
         deviceIdProvider = deviceId
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        failures = prefs.getInt(KEY_FAILURES, 0)
+        lastFailureAt = prefs.getLong(KEY_LAST_FAILURE_AT, 0L)
     }
 
     /**
@@ -77,20 +90,25 @@ object AttestationManager {
 
         // Fast path — cached, non-expired token
         cachedToken(ctx)?.let { return it }
+        // Backing off after a failure: no lock, no nonce, no Play Integrity call.
+        if (!RetryBackoff.mayAttest(failures, lastFailureAt, System.currentTimeMillis())) return null
 
         // Serialize concurrent callers so only one attestation runs
         return mutex.withLock {
             // Check again after acquiring lock — another coroutine may have attested
             cachedToken(ctx)?.let { return@withLock it }
-            if (System.currentTimeMillis() - lastFailureAt < FAILURE_BACKOFF_MS) return@withLock null
+            if (!RetryBackoff.mayAttest(failures, lastFailureAt, System.currentTimeMillis())) return@withLock null
             runCatching { attest(ctx) }
+                .onSuccess { recordOutcome(ctx, failures = 0, at = 0L) }
                 .onFailure {
-                    lastFailureAt = System.currentTimeMillis()
+                    if (it is CancellationException) throw it
+                    recordOutcome(ctx, failures = failures + 1, at = System.currentTimeMillis())
+                    val retryMs = RetryBackoff.attestRetryMs(failures)
                     AppLog.warning(
-                        LogEvent.AUTH_ATTEST_FAILED, "Attestation failed; static key fallback, retried in 10 min",
+                        LogEvent.AUTH_ATTEST_FAILED, "Attestation failed; static key fallback, retried in ${retryMs / 60_000} min",
                         mapOf(
                             "kind" to "play_integrity", "error" to AppLog.errorKind(it), "domain" to it.javaClass.simpleName,
-                            "retry_after_s" to FAILURE_BACKOFF_MS / 1000,
+                            "retry_after_s" to retryMs / 1000,
                         ),
                     )
                 }
@@ -98,12 +116,22 @@ object AttestationManager {
         }
     }
 
-    /** Clear the cached JWT (call after receiving a 401 to force re-attestation). */
+    /**
+     * Clear the cached JWT (call after receiving a 401 to force re-attestation). Keeps the failure backoff: while it
+     * runs, the next [getToken] returns null without asking Play Integrity.
+     */
     fun invalidateToken() {
         AppLog.info(LogEvent.AUTH_TOKEN_EXPIRED, "Stored attestation token dropped", mapOf("reason" to "401"))
-        lastFailureAt = 0L
         appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit { remove(KEY_JWT) }
+    }
+
+    private fun recordOutcome(context: Context, failures: Int, at: Long) {
+        this.failures = failures
+        lastFailureAt = at
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putInt(KEY_FAILURES, failures).putLong(KEY_LAST_FAILURE_AT, at)
+        }
     }
 
     // MARK: - Attestation flow

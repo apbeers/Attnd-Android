@@ -54,7 +54,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
@@ -93,14 +92,14 @@ class AttndApplication : Application() {
             AppLog.onMissingFields = { event, missing -> Log.w("Attnd/logging", "${event.key} is missing required fields $missing") }
         }
         AppLog.sink = logSink
-        Trace.beginSection("app.onCreate")
         val blockStore = BlockStoreDeviceId(this)
+        // Attestation must be ready before the first API call; warmup() fetches the JWT in the
+        // background so it is usually cached by the time the UI needs data. Its device id waits
+        // for resolveDeviceId (below) like every other reader (DevicePrefs.deviceId()). Outside the
+        // trace section: lint's UnclosedTrace counts the suspending provider as code that may suspend.
+        AttestationManager.init(this) { prefs.deviceId() }
+        Trace.beginSection("app.onCreate")
         try {
-            // Before anything reads the device id (attestation, the first API call).
-            resolveDeviceId(prefs, blockStore)
-            // Attestation must be ready before the first API call; warmup() fetches the JWT in the
-            // background so it is usually cached by the time the UI needs data.
-            AttestationManager.init(this) { prefs.deviceId }
             AttestationManager.warmup()
             PushNotifications.createChannel(this)
             LiveNotifications.createChannels(this)
@@ -112,21 +111,34 @@ class AttndApplication : Application() {
         // perf.hang (iOS MainThreadWatchdog): debug and dev builds only.
         if (BuildConfig.DEV) MainThreadWatchdog { logSink.isForeground }.start()
         graph.exits.reportPendingLater()
-        // Usual launch: give Block Store the id when it lacks it (an install from before Block Store).
-        graph.appScope.launch { syncDeviceIdToBlockStore(prefs, blockStore) }
+        // Off the main thread: the device id, then (usual launch) give Block Store the id when it lacks it
+        // (an install from before Block Store). Readers of the id wait for it (DevicePrefs.deviceId()).
+        graph.appScope.launch(Dispatchers.IO) {
+            resolveDeviceId(prefs, blockStore)
+            syncDeviceIdToBlockStore(prefs, blockStore)
+        }
     }
 
     /**
      * The first launch of an install (no id in the app's preferences): a reinstall on the same phone
      * takes its old id back from Block Store, waiting at most [BLOCK_STORE_TIMEOUT_MS] (only this
-     * once; Play services' callbacks don't need the main thread), else a new UUID
-     * ([DeviceIdentity.resolve]). Later launches read the app's own copy straight away.
+     * once), else a new UUID ([DeviceIdentity.resolve]). Later launches read the app's own copy straight
+     * away. Runs in the background; attestation, join and every other request wait for it
+     * ([DevicePrefs.deviceId]), so nothing reads an id before Block Store had its say.
      */
-    private fun resolveDeviceId(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {
-        if (prefs.storedDeviceId != null) return
-        val kept = runBlocking(Dispatchers.IO) { withTimeoutOrNull(BLOCK_STORE_TIMEOUT_MS) { blockStore.read() } }
-        val resolution = DeviceIdentity.resolve(prefs = null, blockStore = kept) { UUID.randomUUID().toString() }
-        prefs.setDeviceId(resolution.id)
+    private suspend fun resolveDeviceId(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {
+        var resolved: String? = prefs.storedDeviceId
+        try {
+            if (resolved == null) {
+                val kept = withTimeoutOrNull(BLOCK_STORE_TIMEOUT_MS) { blockStore.read() }
+                val resolution = DeviceIdentity.resolve(prefs = null, blockStore = kept) { UUID.randomUUID().toString() }
+                prefs.setDeviceId(resolution.id)
+                resolved = resolution.id
+            }
+        } finally {
+            // Never leave readers waiting, whatever happened above.
+            prefs.deviceIdResolved(resolved ?: prefs.storedDeviceId ?: UUID.randomUUID().toString().also { prefs.setDeviceId(it) })
+        }
     }
 
     private suspend fun syncDeviceIdToBlockStore(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {

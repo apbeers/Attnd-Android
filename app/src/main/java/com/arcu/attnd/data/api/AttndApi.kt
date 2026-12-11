@@ -302,7 +302,9 @@ class AttndApi(
         if (!response.isSuccessful) throw errorOf(response)
         val body = response.body ?: throw IOException("Empty response body")
         return try {
-            ApiJson.decodeFromString(serializer, body)
+            val result = LenientJson.decode(ApiJson, serializer, body)
+            result.error?.let { AppLog.caught(it, LogCategory.NET, "decode.lenient", LogLevel.WARNING) }
+            result.value
         } catch (e: IllegalArgumentException) {
             throw IOException("Malformed response: ${e.message}", e)
         }

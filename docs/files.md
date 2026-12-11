@@ -33,7 +33,7 @@ app/
       UsageAggregator.kt          #   API-005 counts by (name, detail, UTC 5-minute window) + metric names
       SupportInfo.kt              #   API-004 build/device/event details, support code, copy text
       ImageCachePlan.kt           #   API-007 image cache: file names, referenced URLs, stale files, budget; API-031 live place photos (never stored)
-      LiveUpdates.kt              #   API-007 poll interval (15 s after a failure), push refresh rules + jitter (API-026 `jitter_ms`), network tidy-ups (app-status hourly, devices on change, 15 s refresh skip), offline notice text
+      LiveUpdates.kt              #   API-007 poll interval (retry backoff after failures), push refresh rules + jitter (API-026 `jitter_ms`), network tidy-ups (app-status hourly, devices on change, 15 s refresh skip), offline notice text
       SearchText.kt               #   Search normalisation (lower-case, accents folded, punctuation → spaces) with index mapping
       SearchQuery.kt              #   Query parsing: tokens + time words (now/next/tonight/days/clock times), keywords(); TimeMatcher
       EventSearch.kt              #   Local search over the bundle: scoring, ranking, result detail lines, suggestions
@@ -85,6 +85,7 @@ app/
       api/AttndApi.kt             #   v2 endpoints; 401 → re-attest → retry once; ETag/If-None-Match
       api/ApiDtos.kt              #   @Serializable response wire format (all fields nullable) + ApiJson config
       api/ApiRequests.kt          #   @Serializable request bodies (join, leave, device, usage): written, never decoded
+      api/LenientJson.kt          #   Lenient decoding: a value of the wrong type is dropped, never the response (iOS `lenient`)
       api/ApiMapper.kt            #   DTO → domain, applying defaults
       api/ContextMapper.kt        #   Lenient JsonElement decoding: API-018 context, API-023 theme, API-027 live_activity
       EventRepository.kt          #   Single source of truth (StateFlow bundle), join/leave/refresh, disk cache, push token state
@@ -153,6 +154,7 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `domain/MapCamera.kt` | The map's location button cycle and chip refits |
 | `domain/MyScheduleText.kt` | My schedule's words in the UI |
 | `domain/PermissionRules.kt` | Options → Permissions: the system's answer and what each row offers |
+| `domain/RetryBackoff.kt` | Exponential backoff: the refresh retry poll (15 s → 5 min, ±20 %) and attestation (10 min → 1 h) |
 | `domain/ServerSwitch.kt` | The servers a test build can switch between |
 | `live/LiveNotifications.kt` | The Live Update, reminder and urgent notifications and their channels |
 | `live/LiveUpdateController.kt` | Drives the Live Update and reminders on the device (no server) |

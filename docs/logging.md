@@ -147,10 +147,10 @@ uploads and the first 401 excluded); `perf_push_refresh_delay` from the push rec
 
 ## Symbols
 
-CI uploads R8's `mapping.txt` of every release build to Play (`play_publish.py --mapping`, `edits.deobfuscationfiles`
-`proguard`, same edit as the bundle; `--native-symbols` → `nativeCode` if a build ever has native symbols) and to
-attnd-web (`POST /api/diagnostics/symbols/?platform=android&version=…&build=…`, gzip; `ATTND_PROD_CI_KEY` on main;
-dev builds have no mapping); a failure there is only a warning.
+CI uploads R8's `mapping.txt` of every store build (`release` and `dev`: both are minified) to Play
+(`play_publish.py --mapping`, `edits.deobfuscationfiles` `proguard`, same edit as the bundle; `--native-symbols` →
+`nativeCode` if a build ever has native symbols) and to attnd-web (`POST /api/diagnostics/symbols/?platform=android&version=…&build=…`,
+gzip; `ATTND_PROD_CI_KEY` on main, the dev server's `ATTND_API_KEY` on develop); a failure there is only a warning.
 
 ## Related performance work
 

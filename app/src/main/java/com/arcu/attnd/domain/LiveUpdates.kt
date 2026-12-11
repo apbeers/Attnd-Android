@@ -19,8 +19,11 @@ object LiveUpdates {
     /** Poll while resumed when there is no registered push token (no Firebase, no Play services, token fetch failed). */
     const val NO_PUSH_POLL_INTERVAL_MS = 60 * 1000L
 
-    /** Poll while resumed after a failed refresh (offline, server down), whatever the push state. */
-    const val AFTER_FAILURE_POLL_INTERVAL_MS = 15 * 1000L
+    /**
+     * The first poll after a failed refresh (offline, server down), whatever the push state; further failures back
+     * off from it ([RetryBackoff.refreshRetryMs]).
+     */
+    const val AFTER_FAILURE_POLL_INTERVAL_MS = RetryBackoff.REFRESH_FIRST_MS
 
     /** Pushes reach every device in the event at about the same time; spread the refreshes over this window. */
     const val MAX_PUSH_REFRESH_JITTER_MS = 10_000L
@@ -38,11 +41,13 @@ object LiveUpdates {
     val SKIPPABLE_SOURCES: Set<String> = setOf("foreground", "poll")
 
     /**
-     * 5 min with a registered push token, 60 s without; [AFTER_FAILURE_POLL_INTERVAL_MS] while the
-     * last refresh failed, so the app notices quickly when the server answers again.
+     * 5 min with a registered push token, 60 s without. After [failures] failed refreshes in a row: the retry
+     * backoff instead (15 s, doubling, at most 5 min, ±20 % from [jitterUnit], a uniform random number in [0, 1]), so
+     * the app notices quickly when the server answers again without every phone hammering a struggling server. A
+     * success resets [failures]; pull to refresh never waits for this.
      */
-    fun pollIntervalMs(hasPushToken: Boolean, lastRefreshFailed: Boolean = false): Long = when {
-        lastRefreshFailed -> AFTER_FAILURE_POLL_INTERVAL_MS
+    fun pollIntervalMs(hasPushToken: Boolean, failures: Int = 0, jitterUnit: Double = 0.5): Long = when {
+        failures > 0 -> RetryBackoff.refreshRetryMs(failures, jitterUnit)
         hasPushToken -> SAFETY_POLL_INTERVAL_MS
         else -> NO_PUSH_POLL_INTERVAL_MS
     }

@@ -17,44 +17,45 @@ before the first run.
 
 ## Secrets required
 
+### Upload key (signing): pending reset
+
+The upload keystore's values used to be written here. The repository is public, so they are treated as leaked: the
+**owner is resetting the upload key in Play Console** (App integrity → Upload key reset, with a new keystore and a
+strong password) and then replaces the four secrets below. Until that is done, this key is pending replacement.
+Never write a keystore path, alias or password into this repo again (docs, scripts or commit messages).
+
+Where the values live:
+- **CI**: the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEY_PASSWORD` (the `dev` and `production` environments read them; `android.yml` writes a temporary
+  `signing.properties` and deletes it after the build).
+- **Locally**: `signing.properties` at the repo root (`STORE_FILE`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`;
+  git-ignored), and the `.jks` file on the owner's machine. **Ask the owner** for them; they are in the owner's
+  password manager, not here.
+
 ### 1. `ANDROID_KEYSTORE_BASE64`
-Your release keystore file as a base64 string.
-
-Your existing keystore is at:
-```
-/Users/andrew/Documents/android_keystore/Untitled.jks
-```
-
-**How to encode it:**
+The upload keystore file (`.jks`) as a base64 string:
 ```bash
-base64 -i /Users/andrew/Documents/android_keystore/Untitled.jks | pbcopy
+base64 -i <path to the .jks> | pbcopy
 ```
 Paste the clipboard value as the secret.
 
-> **Keep the original .jks file safe.** If you lose it you cannot update the
-> app on Google Play — Google ties the signing key to the package permanently.
-> Consider storing a backup in a password manager or encrypted cloud storage.
+> **Keep the original .jks file safe**, with a backup in a password manager or encrypted storage. With Play App
+> Signing a lost or leaked upload key can be reset in Play Console; without it the app could never be updated.
 
 ---
 
 ### 2. `ANDROID_KEYSTORE_PASSWORD`
-The password for the keystore file.
-
-Current value (from your local `signing.properties`): `bedsheets`
+The keystore's password. Ask the owner.
 
 ---
 
 ### 3. `ANDROID_KEY_ALIAS`
-The alias of the key inside the keystore.
-
-Current value: `key0`
+The alias of the key inside the keystore. Ask the owner.
 
 ---
 
 ### 4. `ANDROID_KEY_PASSWORD`
-The password for the key itself (may be the same as the keystore password).
-
-Current value: `bedsheets`
+The key's own password (may be the same as the keystore password). Ask the owner.
 
 ---
 

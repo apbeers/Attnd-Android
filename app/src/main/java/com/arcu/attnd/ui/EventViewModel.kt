@@ -105,6 +105,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -311,7 +312,8 @@ class EventViewModel(
         apiVersion = repository.apiVersion,
         osVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         device = "${Build.MANUFACTURER} ${Build.MODEL}",
-        deviceId = repository.deviceId,
+        // Filled in with the resolved id below (on a first launch it may still be resolving here).
+        deviceId = "",
     )
 
     /** Set when the app leaves the foreground (and at launch): the next resume counts as `app_open`. */
@@ -433,6 +435,7 @@ class EventViewModel(
                 showUpdateBanner = update.level == UpdateLevel.AVAILABLE &&
                     update.latestVersion != state.dismissedUpdateVersion,
                 supportInfo = baseSupportInfo.copy(
+                    deviceId = repository.storedDeviceId.orEmpty(),
                     eventName = bundle?.event?.name,
                     eventCode = bundle?.event?.eventCode,
                     eventId = bundle?.event?.id,
@@ -835,7 +838,7 @@ class EventViewModel(
      * Runs while the activity is resumed: refresh now (the app came to the foreground), then poll
      * while an event is joined. API-007: live updates come from `content_updated` pushes, so the poll
      * is a safety net every 5 minutes, or every 60 s when the server has no push token for this
-     * device, every 15 s while the last refresh failed ([LiveUpdates.pollIntervalMs]). Polls are conditional GETs (usually `304`) and silent
+     * device; after failed refreshes it backs off from 15 s to 5 min with ±20 % jitter ([LiveUpdates.pollIntervalMs]). Polls are conditional GETs (usually `304`) and silent
      * (no spinner); at these intervals one failed poll shows the offline notice
      * ([LiveUpdates.failuresBeforeOfflineNotice]). Cancelled automatically when the activity pauses.
      */
@@ -852,7 +855,7 @@ class EventViewModel(
         if (lastSync == null || System.currentTimeMillis() - lastSync > RESUME_DEBOUNCE_MS) repository.refresh()
         var lastInterval = 0L
         while (true) {
-            val interval = LiveUpdates.pollIntervalMs(repository.hasPushToken, repository.lastRefreshFailed)
+            val interval = LiveUpdates.pollIntervalMs(repository.hasPushToken, repository.refreshFailures, Random.nextDouble())
             if (interval != lastInterval) {
                 lastInterval = interval
                 AppLog.trace(LogEvent.NET_POLL_SCHEDULED, "Safety poll every ${interval / 1000} s", mapOf("interval_s" to interval / 1000, "has_push_token" to repository.hasPushToken))

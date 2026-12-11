@@ -11,6 +11,7 @@ import com.arcu.attnd.domain.EventStatus
 import com.arcu.attnd.domain.EventTime
 import com.arcu.attnd.domain.GeoPoint
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.NearbyEvent
 import com.arcu.attnd.domain.NotificationPriority
 import com.arcu.attnd.domain.ScheduleItem
@@ -24,10 +25,15 @@ import com.arcu.attnd.domain.WebLinks
  */
 object ApiMapper {
 
-    /** Decodes a bundle response body. Returns null when it is not valid JSON or has no event. */
+    /**
+     * Decodes a bundle response body (or the stored copy). A value of the wrong type is dropped, never the bundle
+     * ([LenientJson]). Returns null when it is not valid JSON or has no event.
+     */
     fun parseBundle(json: String): EventBundle? {
         val dto: BundleDto? = try {
-            ApiJson.decodeFromString(BundleDto.serializer(), json)
+            val result = LenientJson.decode(ApiJson, BundleDto.serializer(), json)
+            result.error?.let { AppLog.caught(it, LogCategory.NET, "parse_bundle.lenient", LogLevel.WARNING) }
+            result.value
         } catch (e: IllegalArgumentException) {
             // SerializationException is an IllegalArgumentException.
             AppLog.caught(e, LogCategory.NET, "parse_bundle")

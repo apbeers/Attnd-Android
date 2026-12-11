@@ -111,8 +111,8 @@ class EventRepository(
     @Volatile
     private var consecutiveFailures = 0
 
-    /** The last refresh failed (offline, server error): the foreground poll retries every 15 s. */
-    val lastRefreshFailed: Boolean get() = consecutiveFailures > 0
+    /** Failed refreshes in a row (offline, server error): the foreground poll backs off from 15 s ([LiveUpdates.pollIntervalMs]). */
+    val refreshFailures: Int get() = consecutiveFailures
 
     /** Event id and time of the last successful bundle fetch (200 or 304), for [LiveUpdates.skipsRecentFetch]. */
     @Volatile
@@ -190,7 +190,11 @@ class EventRepository(
         _appUpdate.value = update
     }
 
-    val deviceId: String get() = prefs.deviceId
+    /** The device id; on an install's first launch it waits until the launch resolved it (`DevicePrefs.deviceId`). */
+    private suspend fun deviceId(): String = prefs.deviceId()
+
+    /** The device id when already resolved (Options → About & support), else null; never waits. */
+    val storedDeviceId: String? get() = prefs.storedDeviceId
 
     /** The API version this build speaks (Options → About & support), so the UI never reaches into data/api. */
     val apiVersion: Int get() = AttndApi.API_VERSION
@@ -247,7 +251,7 @@ class EventRepository(
         }
         val token = pushToken()
         // API-026: a "Preview on my phone" link's token goes with this join only.
-        val answer = api.join(event.id, JoinRequest(deviceId = deviceId, pushToken = token, appVersion = appVersion, previewToken = previewToken))
+        val answer = api.join(event.id, JoinRequest(deviceId = deviceId(), pushToken = token, appVersion = appVersion, previewToken = previewToken))
         if (token != null) registeredToken = token
         if (previous != event.id) {
             clearLocal()
@@ -299,7 +303,7 @@ class EventRepository(
             try {
                 for (eventId in prefs.pendingLeaves) {
                     if (eventId == prefs.eventId) continue
-                    val outcome = runSuspendCatching { api.leave(eventId, LeaveRequest(deviceId)) }
+                    val outcome = runSuspendCatching { api.leave(eventId, LeaveRequest(deviceId())) }
                     val code = (outcome.exceptionOrNull() as? ApiException)?.code
                     if (outcome.isSuccess || code == 404 || code == 400) {
                         prefs.pendingLeaves = prefs.pendingLeaves - eventId
@@ -421,7 +425,7 @@ class EventRepository(
         val key = LiveUpdates.deviceRegistrationKey(token, prefs.notificationsEnabled, prefs.eventId)
         if (!LiveUpdates.shouldRegisterDevice(key, lastRegistrationKey)) return@withContext true
         val request = DeviceRequest(
-            deviceId = deviceId,
+            deviceId = deviceId(),
             pushToken = token,
             appVersion = appVersion,
             subscribed = prefs.notificationsEnabled,
@@ -463,7 +467,7 @@ class EventRepository(
      * Throws on network and server errors; [PreviewPoller] waits 15 s then.
      */
     suspend fun changes(eventId: Int, since: Int?): PreviewPoll.Answer = withContext(io) {
-        val dto = api.changes(eventId, since ?: 0, deviceId)
+        val dto = api.changes(eventId, since ?: 0, deviceId())
         PreviewPoll.Answer.of(dto.contentVersion, dto.changed, dto.preview, dto.retryAfter)
     }
 
@@ -489,7 +493,7 @@ class EventRepository(
         SavedBundleETag.usable(prefs.bundleEtag, prefs.bundleSections)?.takeIf { _bundle.value?.event?.id == eventId }
 
     private suspend fun fetchBundle(eventId: Int, failuresBeforeError: Int, source: String): RefreshResult {
-        val response = api.bundle(eventId, etagFor(eventId), deviceId)
+        val response = api.bundle(eventId, etagFor(eventId), deviceId())
         return when {
             response.code == 304 -> {
                 AppLog.debug(
