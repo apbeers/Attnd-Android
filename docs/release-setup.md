@@ -22,6 +22,12 @@ before the first run.
 The upload keystore's values used to be written here. The repository is public, so they are treated as leaked: the
 **owner is resetting the upload key in Play Console** (App integrity → Upload key reset, with a new keystore and a
 strong password) and then replaces the four secrets below. Until that is done, this key is pending replacement.
+
+**State on 2026-12-11:** Play already expects the new upload key (SHA-1 `F3:FE:97:94:…:0F:7E:C5:C5`), but the CI
+secrets still hold the old one (SHA-1 `AE:1B:B7:D8:…:09:F9:59:77`, the `upload_certificate.pem` in this repo), so
+**every Play upload from CI fails** ("The Android App Bundle was signed with the wrong key") until the owner puts the
+new keystore into the four secrets and replaces `upload_certificate.pem` with the new key's certificate (public, fine
+to commit).
 Never write a keystore path, alias or password into this repo again (docs, scripts or commit messages).
 
 Where the values live:
