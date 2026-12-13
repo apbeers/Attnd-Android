@@ -64,7 +64,8 @@ data class DisplayConfig(
     val legacyLayout: TabLayout = TabLayout.resolve(null, null, hasFlyer = false, screenshotMode = true),
     /**
      * API-034: the event has a map (`display.map`, else [hasMap]'s fallback). False for a schedule-only event:
-     * no location UI (onboarding card, permission row, GPS), and the assistant never offers the map.
+     * no Map tab (even when listed), no location UI (onboarding card, permission row, GPS), no `pins` layout fact,
+     * and the assistant never offers the map.
      */
     val hasMap: Boolean = true,
 ) {
@@ -111,9 +112,11 @@ data class DisplayConfig(
             accentColor: String?,
             logoUrl: String?,
             hasFlyer: Boolean,
+            hasMap: Boolean = true,
         ): DisplayConfig {
             // `display.tabs` as sent, `home` included (unknown keys dropped; none = the defaults).
-            val listed = rawTabs?.mapNotNull { EventTab.fromKey(it) }?.distinct()?.takeIf { it.isNotEmpty() }
+            var listed = rawTabs?.mapNotNull { EventTab.fromKey(it) }?.distinct()?.takeIf { it.isNotEmpty() }
+            if (!hasMap) listed = withoutMap(listed, hasFlyer)
             val requestedEventTab = EventTab.fromKey(rawDefaultTab)
             val layout = TabLayout.resolve(listed, requestedEventTab, hasFlyer)
             val legacyLayout = TabLayout.resolve(listed, requestedEventTab, hasFlyer, screenshotMode = true)
@@ -140,7 +143,17 @@ data class DisplayConfig(
                 logoUrl = logoUrl?.takeIf { it.isNotBlank() },
                 layout = layout,
                 legacyLayout = legacyLayout,
+                hasMap = hasMap,
             )
+        }
+
+        /**
+         * API-034: no Map tab without a map, even when listed (or by default); none left but Home → the server's
+         * fallback, Schedule and Updates.
+         */
+        private fun withoutMap(listed: List<EventTab>?, hasFlyer: Boolean): List<EventTab> {
+            val tabs = (listed ?: defaultTabs(hasFlyer).map(EventTab::of)).filter { it != EventTab.MAP }
+            return if (tabs.any { it != EventTab.HOME }) tabs else tabs + listOf(EventTab.SCHEDULE, EventTab.NOTIFICATIONS)
         }
 
         /**
@@ -151,12 +164,12 @@ data class DisplayConfig(
             rawMap ?: locations.any { it.coordinate != null }
 
         /** Defaults for a bundle that has no `display` object at all. */
-        fun defaults(hasFlyer: Boolean, accentColor: String? = null, logoUrl: String? = null): DisplayConfig =
+        fun defaults(hasFlyer: Boolean, accentColor: String? = null, logoUrl: String? = null, hasMap: Boolean = true): DisplayConfig =
             resolve(
                 rawTabs = null, rawDefaultTab = null, rawLocationsStyle = null, rawScheduleStyle = null,
                 mapClustering = null, mapFitAll = null, showLocationImages = null, enableSearch = null,
                 groupByCategory = null, rawSecondaryPane = null,
-                accentColor = accentColor, logoUrl = logoUrl, hasFlyer = hasFlyer,
+                accentColor = accentColor, logoUrl = logoUrl, hasFlyer = hasFlyer, hasMap = hasMap,
             )
 
         /**

@@ -125,7 +125,9 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   (the tab screens' store screenshots, without Home); `tabLayout(screenshotMode)` picks one. `tabs` are the organizer tabs shown (Home left out).
   Tests `DisplayConfigTest`, `TabLayoutTest`.
 - `hasMap` (API-034): `display.map` when sent, else `DisplayConfig.hasMap` (any place with a valid coordinate; `0,0`
-  is unknown); tests in `ApiMapperTest`. False = a schedule-only event: the schedule detail leaves out the place line
+  is unknown); tests in `ApiMapperTest`. False = a schedule-only event: no Map tab even when listed (none left but
+  Home → Schedule and Updates, the server's fallback), so no map pane on foldables either; no `pins` layout fact; the
+  schedule detail leaves out the place line
   for an item without a place when the event has no places (no "General"), Options has no Location row, no position is
   tracked ([`glance.md`](glance.md)).
 - `TabLayout` / `EventTab` (`domain/TabLayout.kt`, iOS 1:1): icons Home `Home`, Map `Map`, Places `List`, Schedule

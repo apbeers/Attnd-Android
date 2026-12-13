@@ -97,7 +97,7 @@ object ApiMapper {
     fun display(dto: DisplayDto?, event: Event, locations: List<EventLocation> = emptyList()): DisplayConfig {
         val hasFlyer = event.flyerUrl != null
         val hasMap = DisplayConfig.hasMap(dto?.map, locations)
-        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl).copy(hasMap = hasMap)
+        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl, hasMap)
         return DisplayConfig.resolve(
             rawTabs = dto.tabs,
             rawDefaultTab = dto.defaultTab,
@@ -112,7 +112,8 @@ object ApiMapper {
             accentColor = dto.accentColor ?: event.accentColor,
             logoUrl = dto.logoUrl ?: event.logoUrl,
             hasFlyer = hasFlyer,
-        ).copy(hasMap = hasMap)
+            hasMap = hasMap,
+        )
     }
 
     fun nearby(dto: NearbyItemDto?): NearbyEvent? {
