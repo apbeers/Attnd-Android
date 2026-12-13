@@ -14,7 +14,6 @@ paths:
   - "app/src/main/res/**"
   - "app/src/main/AndroidManifest.xml"
   - "scripts/dev/**"
-  - ".github/dependabot.yml"
   - "version.properties"
   - "attnd-logo.png"
   - "app/playstore_icon.png"

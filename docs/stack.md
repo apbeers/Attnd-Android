@@ -17,7 +17,6 @@ owns:
   - "app/src/main/res/**"
   - "app/src/main/AndroidManifest.xml"
   - "scripts/dev/**"
-  - ".github/dependabot.yml"
   - "version.properties"
   - "attnd-logo.png"
   - "app/playstore_icon.png"
@@ -32,6 +31,8 @@ shared:
 ## Tech Stack & Dependency Policy
 
 **No third-party libraries.** Allowed: the Kotlin stdlib and kotlinx (coroutines, serialization), AndroidX/Jetpack, and the Google first-party SDKs the app genuinely needs. Do not add Retrofit, OkHttp, Gson, Coil, etc.
+
+Gradle dependencies, the Gradle wrapper and GitHub Actions are upgraded by attnd-web's weekly maintenance run (`docs/ops/weekly-maintenance.md`); there is no .github/dependabot.yml (no Dependabot version updates). Dependabot security alerts still apply.
 
 - **Kotlin** with **Jetpack Compose**, **Material 3 Expressive** (`androidx.compose.material3` **1.5.0** from the Compose BOM 2026.12.00: `MaterialExpressiveTheme` + `MotionScheme.expressive()`, `TopAppBar`, `FloatingActionButton` + `ExpandedFullScreenSearchBar` + `SearchBarState`, `ShortNavigationBar` / `WideNavigationRail` via `NavigationSuiteScaffold`, `VerticalFloatingToolbar`, `ButtonGroup`, connected `ToggleButton`s, `LoadingIndicator` / `ContainedLoadingIndicator`, `LinearWavyProgressIndicator`, the `ListItem(content = …)` overloads) and **Material3 adaptive** (`NavigationSuiteScaffold` 1.5.0, adaptive 1.3.0, all from the BOM; `ListDetailPaneScaffold`, `currentWindowAdaptiveInfoV2`)
 - **ML Kit GenAI Prompt API** `genai-prompt` `1.0.0` (stable) — on-device Gemini Nano for the event assistant's model path and the planner's preference extraction, runtime-checked
