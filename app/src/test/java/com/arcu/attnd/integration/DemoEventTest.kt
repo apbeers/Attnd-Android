@@ -10,6 +10,7 @@ import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.EventStatus
 import com.arcu.attnd.domain.ScheduleGrouping
 import com.arcu.attnd.domain.SecondaryPane
+import com.arcu.attnd.domain.EventTab
 import com.arcu.attnd.domain.Tab
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -56,7 +57,10 @@ class DemoEventTest {
         assertEquals("schedule", raw.arraySize("schedule"), bundle.schedule.size)
         assertEquals("notifications", raw.arraySize("notifications"), bundle.notifications.size)
         assertEquals("categories", raw.arraySize("categories"), bundle.categories.size)
+        // `home` (API-024) is listed first for apps that send X-Attnd-Sections; the app draws it as EventTab.HOME,
+        // always on, so it is not one of the organizer's display tabs.
         val rawTabs = raw["display"]!!.jsonObject["tabs"]!!.jsonArray.map { (it as JsonPrimitive).content }
+            .filter { it != EventTab.HOME.key }
         assertEquals("tabs", rawTabs.mapNotNull { Tab.fromKey(it) }, bundle.display.tabs)
         assertEquals("every tab the server sends is one the app knows", rawTabs.size, bundle.display.tabs.size)
         assertEquals(raw["content_version"]!!.let { (it as JsonPrimitive).intOrNull }, bundle.contentVersion)
