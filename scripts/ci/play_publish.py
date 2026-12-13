@@ -12,6 +12,14 @@ Bundle release:
                                                   # a person rolls it out from Play Console. The listing text is
                                                   # left out (a listing change is sent for review on commit)
 
+A release already on a track (no upload; the weekly maintenance run, attnd-web docs/ops/weekly-maintenance.md):
+    play_publish.py --status                                      # every track's releases (read only)
+    play_publish.py --track production --promote 71000 --rollout 0.1   # that version code (e.g. the draft a main
+                                                                  # run made) → a staged rollout; refuses any other
+    play_publish.py --track production --halt | --resume [--rollout 0.2] | --complete
+    play_publish.py --vitals [--version-code 71000]               # crash and ANR rates per version code (Play
+                                                                  # Developer Reporting API); exit 3 on a spike
+
 Store listing (text from store/en-US/*.txt, images from compose_screenshots.py):
     play_publish.py --listing store/en-US --check                      # validate the text only, offline
     play_publish.py --listing store/en-US                              # upload the text only
@@ -73,12 +81,12 @@ class PlayError(Exception):
     pass
 
 
-def access_token(info):
+def access_token(info, scope='https://www.googleapis.com/auth/androidpublisher'):
     import jwt  # only the network paths need PyJWT
 
     now = int(time.time())
     assertion = jwt.encode({
-        'iss': info['client_email'], 'scope': 'https://www.googleapis.com/auth/androidpublisher',
+        'iss': info['client_email'], 'scope': scope,
         'aud': info['token_uri'], 'iat': now, 'exp': now + 3600,
     }, info['private_key'], algorithm='RS256', headers={'kid': info.get('private_key_id')})
     body = urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -280,6 +288,116 @@ def publish_bundle(token, package, args, fields=None):
             print(f'Also released {version_code} to: {", ".join(others)}')
 
 
+def describe(release):
+    fraction = release.get('userFraction')
+    return (f"{','.join(release.get('versionCodes', [])) or '-'} {release.get('status')}"
+            + (f' {fraction:.0%}' if fraction else '') + (f" \"{release['name']}\"" if release.get('name') else ''))
+
+
+def track_action(token, package, args):
+    """--status, or move a release already on --track: --promote VC (draft / halted / earlier fraction → a rollout of
+    --rollout), --halt, --resume, --complete. One edit; nothing is uploaded."""
+    edit = call(token, 'POST', f'{API}/{package}/edits', body={})['id']
+    try:
+        if args.status:
+            for t in call(token, 'GET', f'{API}/{package}/edits/{edit}/tracks').get('tracks', []):
+                print(f"{t.get('track'):>12}: " + ('; '.join(describe(r) for r in t.get('releases', [])) or 'empty'))
+            return
+        track = call(token, 'GET', f'{API}/{package}/edits/{edit}/tracks/{args.track}')
+        releases = track.get('releases', [])
+        print(f'{args.track} before: ' + ('; '.join(describe(r) for r in releases) or 'empty'))
+        if args.promote:
+            found = next((r for r in releases if str(args.promote) in r.get('versionCodes', [])), None)
+            if found is None:
+                raise PlayError(f'version code {args.promote} is not on the {args.track} track: nothing changed '
+                                '(promote only the build that was proven; make the draft with a main run first)')
+            new = {k: v for k, v in found.items() if k in ('versionCodes', 'releaseNotes', 'name')}
+            new['status'] = 'completed' if args.rollout >= 1 else 'inProgress'
+            if args.rollout < 1:
+                new['userFraction'] = args.rollout
+            keep = [r for r in releases if r.get('status') == 'completed' and r is not found]
+            releases = ([new] + keep) if new['status'] == 'inProgress' else [new]
+        else:
+            want = 'inProgress' if args.halt or args.complete else 'halted'
+            found = next((r for r in releases if r.get('status') == want), None)
+            if found is None:
+                raise PlayError(f'no {want} release on the {args.track} track to change: nothing changed')
+            if args.halt:
+                found['status'] = 'halted'
+            elif args.resume:
+                found['status'] = 'inProgress'
+                if args.rollout < 1:
+                    found['userFraction'] = args.rollout
+            else:
+                found['status'] = 'completed'
+                found.pop('userFraction', None)
+                releases = [found]
+        call(token, 'PUT', f'{API}/{package}/edits/{edit}/tracks/{args.track}',
+             body={'track': args.track, 'releases': releases})
+        call(token, 'POST', f'{API}/{package}/edits/{edit}:commit')
+        print(f'{args.track} after: ' + '; '.join(describe(r) for r in releases))
+        edit = None
+    finally:
+        if edit:  # nothing to commit (status, or a refusal): drop the edit
+            try:
+                call(token, 'DELETE', f'{API}/{package}/edits/{edit}')
+            except PlayError:  # Not logged: an abandoned edit expires by itself
+                pass
+
+
+REPORTING = 'https://playdeveloperreporting.googleapis.com/v1beta1/apps'
+# Play's bad-behaviour thresholds (user-perceived, daily): above these Play may lower the app's visibility.
+BAD = {'userPerceivedCrashRate': 0.0109, 'userPerceivedAnrRate': 0.0047}
+
+
+def vitals(info, package, version_code=''):
+    """Crash and ANR rates per version code for the newest days Play has (Play Developer Reporting API). Returns
+    the problems: a version above Play's bad-behaviour threshold, or the given version at twice the others' rate."""
+    import datetime
+    token = access_token(info, 'https://www.googleapis.com/auth/playdeveloperreporting')
+    problems = []
+    for metric_set, metric in (('crashRateMetricSet', 'userPerceivedCrashRate'),
+                               ('anrRateMetricSet', 'userPerceivedAnrRate')):
+        meta = call(token, 'GET', f'{REPORTING}/{package}/{metric_set}')
+        fresh = next((f for f in meta.get('freshnessInfo', {}).get('freshnesses', [])
+                      if f.get('aggregationPeriod') == 'DAILY'), None)
+        if not fresh:
+            print(f'{metric_set}: no daily data yet')
+            continue
+        end = fresh['latestEndTime']
+        end_day = datetime.date(end['year'], end['month'], end['day'])
+        start_day = end_day - datetime.timedelta(days=3)
+        tz = {'id': 'America/Los_Angeles'}
+        body = {'timelineSpec': {'aggregationPeriod': 'DAILY',
+                                 'startTime': {'year': start_day.year, 'month': start_day.month, 'day': start_day.day,
+                                               'timeZone': tz},
+                                 'endTime': {**end, 'timeZone': tz}},
+                'dimensions': ['versionCode'], 'metrics': [metric, 'distinctUsers']}
+        rows = call(token, 'POST', f'{REPORTING}/{package}/{metric_set}:query', body=body).get('rows', [])
+        rates = {}
+        for row in rows:
+            code = next((d.get('stringValue') or str(d.get('int64Value', '')) for d in row.get('dimensions', [])), '')
+            values = {m['metric']: m.get('decimalValue', {}).get('value') for m in row.get('metrics', [])}
+            if values.get(metric) is not None:
+                rate, users = float(values[metric]), float(values.get('distinctUsers') or 0)
+                total = rates.setdefault(code, [0.0, 0.0])
+                total[0] += rate * users
+                total[1] += users
+        print(f'{metric} (to {end_day}):')
+        for code, (weighted, users) in sorted(rates.items()):
+            rate = weighted / users if users else 0
+            print(f'  {code:>8}: {rate:.2%} of {int(users)} users')
+            if rate > BAD[metric] and users >= 50:
+                problems.append(f'{code}: {metric} {rate:.2%} above Play\'s {BAD[metric]:.2%}')
+        if version_code and version_code in rates and rates[version_code][1] >= 50:
+            mine = rates[version_code][0] / rates[version_code][1]
+            others = [(w, u) for c, (w, u) in rates.items() if c != version_code and u]
+            base = sum(w for w, _ in others) / sum(u for _, u in others) if others else 0
+            if base and mine > 2 * base and mine > BAD[metric] / 2:
+                problems.append(f'{version_code}: {metric} {mine:.2%}, twice the other versions ({base:.2%})')
+    return problems
+
+
 def publish_listing(token, package, fields, images, not_for_review=False):
     """One edit: the listing text (unless fields is None) and the given image types."""
     edit = call(token, 'POST', f'{API}/{package}/edits', body={})['id']
@@ -326,7 +444,43 @@ def main():
                         help='bundle mode: also give every other track (internal, closed, open) this version code')
     parser.add_argument('--draft', action='store_true',
                         help='bundle mode: a draft release, committed without sending anything for review')
+    parser.add_argument('--status', action='store_true', help="every track's releases (read only)")
+    parser.add_argument('--promote', metavar='VERSION_CODE', help='track mode: roll out this version code (no upload)')
+    parser.add_argument('--halt', action='store_true', help='track mode: halt the staged rollout')
+    parser.add_argument('--resume', action='store_true', help='track mode: resume a halted rollout')
+    parser.add_argument('--complete', action='store_true', help='track mode: the staged rollout to everyone')
+    parser.add_argument('--vitals', action='store_true', help='crash and ANR rates per version code; exit 3 on a spike')
+    parser.add_argument('--version-code', default='', help='vitals: the version code just rolled out')
     args = parser.parse_args()
+
+    track_mode = args.status or args.promote or args.halt or args.resume or args.complete
+    if args.vitals or track_mode:
+        if args.aab or args.listing:
+            parser.error('--status / --promote / --halt / --resume / --complete / --vitals take no .aab or --listing')
+        if sum(map(bool, (args.status, args.promote, args.halt, args.resume, args.complete))) > 1:
+            parser.error('one of --status, --promote, --halt, --resume, --complete')
+        if track_mode and not args.status and not args.track:
+            parser.error('--promote / --halt / --resume / --complete need --track')
+        if not 0 < args.rollout <= 1:
+            parser.error('--rollout is a fraction: 0 < rollout <= 1')
+        info = json.loads(os.environ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'])
+        package = os.environ.get('PLAY_PACKAGE', 'com.arcu.attnd')
+        try:
+            if track_mode:
+                track_action(access_token(info), package, args)
+            if args.vitals:
+                problems = vitals(info, package, args.version_code)
+                for problem in problems:
+                    print(f'SPIKE {problem}')
+                    if os.environ.get('GITHUB_ACTIONS'):
+                        print(f'::error title=Play vitals::{problem}')
+                if problems:
+                    sys.exit(3)
+        except PlayError as err:
+            if os.environ.get('GITHUB_ACTIONS'):
+                print(f'::error title=Play::{str(err)[:2000]}'.replace('\n', '%0A'))
+            sys.exit(str(err))
+        return
 
     bundle_mode = bool(args.aab)
     fields = load_listing(args.listing) if args.listing else None

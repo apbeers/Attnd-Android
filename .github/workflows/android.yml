@@ -14,6 +14,10 @@
 #                       mapping.txt (edits.deobfuscationfiles), all in one Play edit. The bundle job also posts
 #                       the mapping to attnd-web (POST /api/diagnostics/symbols/, API-013) for crash retrace.
 #                       Screenshots are separate and manual: store-screenshots.yml; text-only updates: store-text.yml.
+#   play_action       → by hand only (the weekly maintenance run, attnd-web docs/ops/weekly-maintenance.md):
+#                       integration = only the Integration matrix of the dispatched ref (on main: the shipped client
+#                       against the new server); the rest build nothing, just "Play track": status / vitals (read only), or promote a version code already on the track
+#                       (the draft a main run made with play_draft) to a staged rollout, halt, resume or complete it.
 # Gradle caches (~/.gradle/caches incl. the build cache, and the wrapper) are kept between runs per job and
 # saved by every push (pull requests only read them).
 # Docs-only commits don't run; a newer push to develop cancels the older run (main never cancels).
@@ -38,6 +42,24 @@ on:
         description: 'Play: upload as a draft release (nothing sent for review; send it from Play Console)'
         type: boolean
         default: false
+      play_action:
+        description: 'release = build and publish as usual; integration = only the live API tests (dev + prod) of this ref, e.g. main = the shipped client; the others build nothing and act on a Play track'
+        type: choice
+        options: [release, integration, status, vitals, promote, halt, resume, complete]
+        default: release
+      version_code:
+        description: 'promote: the version code already on the track (the proven build); vitals: the one to watch'
+        type: string
+        default: ''
+      rollout:
+        description: 'promote / resume: the staged rollout fraction (0.1 = 10 %)'
+        type: string
+        default: '0.1'
+      track:
+        description: 'promote / halt / resume / complete: the track'
+        type: choice
+        options: [production, internal]
+        default: production
 
 concurrency:
   group: android-${{ github.ref }}
@@ -52,6 +74,7 @@ env:
 jobs:
   test:
     name: Unit tests & lint
+    if: (inputs.play_action || 'release') == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -111,7 +134,7 @@ jobs:
 
   bundle:
     name: Signed bundle
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    if: (inputs.play_action || 'release') == 'release' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'dev' }}
@@ -248,13 +271,50 @@ jobs:
             ${LISTING:+--listing "$LISTING"} ${MAPPING:+--mapping "$MAPPING"} ${NATIVE:+--native-symbols "$NATIVE"} \
             ${DRAFT:+--draft} ${ALL_TRACKS:+--all-tracks}
 
+  play-track:
+    # By hand only (play_action other than release): acts on a release already on a Play track, uploads nothing.
+    # status / vitals only read; promote refuses a version code that is not on the track. The weekly maintenance run
+    # promotes the draft its main run made (the proven build) to a staged rollout, then halts it on a crash / ANR
+    # spike (vitals exits 3). Writes run in the production environment.
+    name: Play track · ${{ inputs.play_action }}
+    if: github.event_name == 'workflow_dispatch' && inputs.play_action != 'release' && inputs.play_action != 'integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ (inputs.play_action == 'status' || inputs.play_action == 'vitals') && 'dev' || 'production' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+      - name: ${{ inputs.play_action }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ACTION: ${{ inputs.play_action }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ROLLOUT: ${{ inputs.rollout }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not available to this environment"; exit 1
+          fi
+          python3 -m pip install --quiet "pyjwt[crypto]"
+          case "$ACTION" in
+            status)   python3 scripts/ci/play_publish.py --status ;;
+            vitals)   python3 scripts/ci/play_publish.py --vitals ${VERSION_CODE:+--version-code "$VERSION_CODE"} ;;
+            promote)  [ -n "$VERSION_CODE" ] || { echo "::error::promote needs version_code"; exit 1; }
+                      python3 scripts/ci/play_publish.py --track "$TRACK" --promote "$VERSION_CODE" --rollout "$ROLLOUT" ;;
+            halt)     python3 scripts/ci/play_publish.py --track "$TRACK" --halt ;;
+            resume)   python3 scripts/ci/play_publish.py --track "$TRACK" --resume --rollout "$ROLLOUT" ;;
+            complete) python3 scripts/ci/play_publish.py --track "$TRACK" --complete ;;
+          esac
+          python3 scripts/ci/play_publish.py --status | tee -a "$GITHUB_STEP_SUMMARY"
+
   integration:
     # Live API tests through the app's real client (HttpClient → AttndApi → ApiMapper), pure JVM, against
     # the DEMO event. Separate from the unit tests above so a server problem never blocks a release: no job
     # depends on these. Prod uses a CI key the server accepts only for DEMO; until it is set there, that job
     # fails as a warning (continue-on-error) and the run stays green.
     name: Integration · ${{ matrix.target }}
-    if: vars.CI_FULL == 'true'
+    if: (vars.CI_FULL == 'true' && (inputs.play_action || 'release') == 'release') || inputs.play_action == 'integration'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: ${{ matrix.target == 'prod' }}
