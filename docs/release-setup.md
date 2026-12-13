@@ -17,17 +17,15 @@ before the first run.
 
 ## Secrets required
 
-### Upload key (signing): pending reset
+### Upload key (signing)
 
-The upload keystore's values used to be written here. The repository is public, so they are treated as leaked: the
-**owner is resetting the upload key in Play Console** (App integrity → Upload key reset, with a new keystore and a
-strong password) and then replaces the four secrets below. Until that is done, this key is pending replacement.
-
-**State on 2026-12-11:** Play already expects the new upload key (SHA-1 `F3:FE:97:94:…:0F:7E:C5:C5`), but the CI
-secrets still hold the old one (SHA-1 `AE:1B:B7:D8:…:09:F9:59:77`, the `upload_certificate.pem` in this repo), so
-**every Play upload from CI fails** ("The Android App Bundle was signed with the wrong key") until the owner puts the
-new keystore into the four secrets and replaces `upload_certificate.pem` with the new key's certificate (public, fine
-to commit).
+**Upload key reset: done (2026-12-13).** The old upload key's values were once written here (the repository is
+public), so the owner reset the upload key in Play Console (App integrity → Upload key reset). The new key is a PKCS12
+keystore with a strong password, valid in Play since Dec 12, 2026 at 8:39 PM Central (certificate SHA-1
+`F3:FE:97:94:AA:5D:F8:53:42:D0:2D:68:D4:35:95:53:0F:7E:C5:C5`, SHA-256
+`4C:B3:03:A4:7B:B3:8B:A0:BE:F6:3F:C1:31:D5:96:D2:92:D6:2E:67:8A:42:D2:84:F2:01:E3:34:8C:1A:C0:FF`, RSA 4096,
+valid until 2054). The four secrets below hold it, `upload_certificate.pem` is its certificate (public), and Android
+run 69 (version code 69000) was signed with it and accepted by Play internal testing. The old keystore is deleted.
 Never write a keystore path, alias or password into this repo again (docs, scripts or commit messages).
 
 Where the values live:
@@ -35,8 +33,9 @@ Where the values live:
   `ANDROID_KEY_PASSWORD` (the `dev` and `production` environments read them; `android.yml` writes a temporary
   `signing.properties` and deletes it after the build).
 - **Locally**: `signing.properties` at the repo root (`STORE_FILE`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`;
-  git-ignored), and the `.jks` file on the owner's machine. **Ask the owner** for them; they are in the owner's
-  password manager, not here.
+  git-ignored), and the keystore file on the owner's Mac; its password is in the owner's macOS Keychain and password
+  manager. **Ask the owner** for them; attnd-web `SETUP.md` (Key reference → `ANDROID_KEYSTORE_BASE64`) says where
+  each lives. None of it goes into this repo.
 
 ### 1. `ANDROID_KEYSTORE_BASE64`
 The upload keystore file (`.jks`) as a base64 string:

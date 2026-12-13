@@ -52,3 +52,4 @@ iOS-led ones in `../Attnd-iOS/docs/decisions.md`.
 - 2026-12-11 · [API and push](api-and-push.md) · The retry poll after failed refreshes backs off from 15 s, doubling, to 5 min with ±20 % jitter (was a fixed 15 s), the same constants as iOS.
 - 2026-12-11 · [Stack](stack.md) · The `dev` build type (Play internal testing) is minified and obfuscated by R8 like `release`, so keep-rule problems show before production; CI sends its mapping to Play and the dev server. Gradle 9.9.3 → 9.9.4.
 - 2026-12-11 · [Assistant](features/assistant.md) · API-033: "Report this answer" on every answer turn (reasons, note, a thank-you whatever the result), for Google Play's AI-generated content policy.
+- 2026-12-13 · [Release setup](release-setup.md) · The Play upload key was reset to a new PKCS12 keystore (its old values had been published in this public repo); CI signs with it from run 69 and `upload_certificate.pem` is the new certificate.
