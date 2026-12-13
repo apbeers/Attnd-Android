@@ -195,9 +195,10 @@ the unit and the instrumented test source sets.
 
 ## Tests
 
-`AssistantRouterTest`, `AssistantNoMapTest` (API-034 schedule-only events: "Show the map" only with a Map tab, "X has
-no map location." for how far / show X on the map, "This event has no map…" for near me without pins; the same cases
-as iOS), `AssistantBlocksTest`, `AssistantExtrasTest`, `AssistantFlowTest`, `AssistantToolsTest`,
+`AssistantRouterTest`, `AssistantNoMapTest` (API-034 schedule-only events, the shared spec's No map rules word for
+word: "Show the map" chip only with a Map tab, "X has no map location." for how far, "X has no place on the map." for
+show X on the map, "This event has no map." for near me without pins (named places follow unsorted, else the
+suggestion chips) and for "show the map" without a Map tab; iOS `testScheduleOnlyEvent`'s cases), `AssistantBlocksTest`, `AssistantExtrasTest`, `AssistantFlowTest`, `AssistantToolsTest`,
 `ConversationContextTest`, `ComponentTest`, `PlanEditingTest`, `PlanProposalTest`, `PlanTabTest` (the chat's turn rules)
 and `QrCodeTest` (reference hashes from python-qrcode), on `AssistantFixture` (over `PlannerFixture`).
 

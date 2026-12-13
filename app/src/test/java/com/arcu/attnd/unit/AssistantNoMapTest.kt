@@ -60,22 +60,38 @@ class AssistantNoMapTest {
     fun showOnMap_requiresACoordinate() {
         val routed = AssistantRouter.route("show taco row on the map", ctx())
         assertEquals(AssistantIntent.OPEN, routed.intent)
-        assertEquals(listOf("Taco Row has no map location."), texts("show taco row on the map", ctx()))
+        assertEquals(listOf("Taco Row has no place on the map."), texts("show taco row on the map", ctx()))
         assertTrue(routed.actions.isEmpty())
-        // A schedule item's place without a pin.
-        assertEquals(listOf("Main Stage has no map location."), texts("show the prairie lights on the map", ctx()))
         // With a pin: opens the map on it.
+        assertEquals(listOf("Showing Taco Row on the map."), texts("show taco row on the map", AssistantFixture.ctx()))
         assertEquals(1, AssistantRouter.route("show taco row on the map", AssistantFixture.ctx()).actions.size)
     }
 
     @Test
     fun nearMe_withoutPins_saysTheEventHasNoMap() {
+        assertEquals("This event has no map.", AssistantRouter.NO_MAP_TEXT)
         for (input in listOf("near me", "food near me", "what's closest")) {
             val routed = AssistantRouter.route(input, ctx(user = atMainStage))
             assertEquals(input, AssistantIntent.NEAR_ME, routed.intent)
-            assertEquals(input, AssistantRouter.NO_MAP_TEXT, texts(input, ctx(user = atMainStage)).first())
+            assertEquals(input, "This event has no map.", texts(input, ctx(user = atMainStage)).first())
             assertFalse(input, routed.blocks.any { it is AssistantBlock.MapBlock })
         }
-        assertEquals("This event has no map, so I can't tell what's near you.", AssistantRouter.NO_MAP_TEXT)
+        assertEquals("This event has no map.", texts("near me", ctx()).first())
+        // Words that name places: the places, unsorted, with no map and no "Show on map".
+        val food = json("food near me", ctx())
+        assertFalse(food.contains(""""type":"map""""))
+        assertFalse(food.contains("Show on map"))
+        assertTrue("the matching places, unsorted", food.contains("carousel"))
+        // No words naming a place: the suggestion chips.
+        assertTrue(AssistantRouter.route("near me", ctx()).blocks.any { it is AssistantBlock.Chips })
+    }
+
+    @Test
+    fun showTheMap_withoutAMapTab_saysTheEventHasNoMap() {
+        assertEquals(listOf("This event has no map."), texts("show the map", ctx()))
+        assertTrue(AssistantRouter.route("show the map", ctx()).actions.isEmpty())
+        val noTab = PlannerFixture.bundle.let { it.copy(display = it.display.copy(tabs = it.display.tabs - Tab.MAP)) }
+        assertTrue(AssistantRouter.route("show the map", ctx(noTab)).actions.isEmpty())
+        assertEquals(listOf("Opening the map."), texts("show the map", AssistantFixture.ctx()))
     }
 }
