@@ -40,7 +40,7 @@ shared:
 - **JSON**: kotlinx.serialization (`ignoreUnknownKeys`, every field defaulted)
 - **Images**: in-house loader (`data/ImageLoader.kt`: memory LruCache → disk `data/ImageDiskCache.kt` in `filesDir/images/` → HttpURLConnection; BitmapFactory decode; drawn by `ui/components/RemoteImage.kt`)
 - **AndroidX lifecycle** ViewModel + `collectAsStateWithLifecycle`
-- **Google Maps**: `maps-compose` + `maps-compose-utils` (googlemaps first-party; marker clustering, `MarkerComposable` pins), Play Services location (fused location + `FusedOrientationProviderClient` compass)
+- **Google Maps**: `maps-compose` + `maps-compose-utils` 10.0.0 (googlemaps first-party; needs minSdk 24+; marker clustering, `MarkerComposable` pins), Play Services location (fused location + `FusedOrientationProviderClient` compass)
 - **Google Routes API v2** `computeRoutes` (WALK) over HttpURLConnection for walking routes on the map (`data/WalkRouter.kt`; same `MAPS_API_KEY`, see Glance)
 - **CameraX + ML Kit** — QR code scanning
 - **Google Play Integrity** — device attestation for API authentication

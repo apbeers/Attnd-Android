@@ -1,6 +1,6 @@
 # Versions of every plugin and library (dependency policy in CLAUDE.md: Kotlin/kotlinx, AndroidX/Jetpack
 # and the Google first-party SDKs only). Checked against Google Maven, Maven Central and the Gradle plugin
-# portal on Dec 9, 2026: the newest stable release of each, except where a comment says otherwise.
+# portal on Dec 13, 2026: the newest stable release of each, except where a comment says otherwise.
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
@@ -18,7 +18,7 @@ camera = "1.7.0"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 
-maps-compose = "9.0.1"
+maps-compose = "10.0.0"
 play-services-maps = "20.1.0"
 play-services-location = "21.4.0"
 play-services-auth-blockstore = "16.4.0"
