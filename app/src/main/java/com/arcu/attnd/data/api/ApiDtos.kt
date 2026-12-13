@@ -131,6 +131,8 @@ data class DisplayDto(
     @SerialName("secondary_pane") val secondaryPane: String? = null,
     @SerialName("accent_color") val accentColor: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null,
+    /** API-034: the event has a map; missing on older servers ([DisplayConfig.hasMap] falls back to the places). */
+    val map: Boolean? = null,
 )
 
 @Serializable

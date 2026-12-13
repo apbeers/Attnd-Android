@@ -127,6 +127,12 @@ val LocalScreenshotMode = staticCompositionLocalOf { false }
 /** Screenshot mode's story `walk`: the position is tracked after all (walk time and route); false otherwise. */
 val LocalScreenshotPosition = staticCompositionLocalOf { false }
 
+/**
+ * The joined event has a map ([com.arcu.attnd.domain.DisplayConfig.hasMap]; true before joining). A schedule-only
+ * event (API-034) tracks no position: no location indicator for places without coordinates.
+ */
+val LocalEventHasMap = staticCompositionLocalOf { true }
+
 // ── Position and heading ────────────────────────────────────────────────────
 
 @Composable
@@ -137,10 +143,11 @@ private fun sensorsGraph(): AppGraph? {
 
 /**
  * The user's position while this composable is shown and the app is resumed (null without the
- * location permission). Location updates stop when no visible screen needs them.
+ * location permission, and at an event without a map). Location updates stop when no visible screen needs them.
  */
 @Composable
 fun rememberUserLocation(): GeoPoint? {
+    if (!LocalEventHasMap.current) return null
     val source: UserLocationSource = sensorsGraph()?.userLocation ?: return null
     LifecycleResumeEffect(source) {
         source.acquire()

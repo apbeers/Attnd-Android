@@ -114,6 +114,10 @@ object AssistantRouter {
     const val ASK_UNAVAILABLE = "Ask needs on-device AI, which isn't available on this phone. Here's what matches."
     const val NO_MATCH_TEXT = "Nothing matches that. Try one of these:"
     const val NO_PLAN_TEXT = "You don't have a plan yet."
+    /** API-034: "near me" when no place has a pin (a schedule-only event). */
+    const val NO_MAP_TEXT = "This event has no map, so I can't tell what's near you."
+    /** API-034: after a place's name, when it has no coordinate ("how far", "show X on the map"). */
+    const val NO_MAP_LOCATION_TEXT = "has no map location."
     const val CALENDAR_TEXT = "Attnd doesn't add things to your calendar."
     const val EMERGENCY_TEXT = "If anyone is hurt or in danger, call 911 now."
     private val FILLER = setOf("the", "a", "an", "thing", "one", "that", "this", "it", "please")
@@ -320,6 +324,9 @@ object AssistantRouter {
         find("""^(?:show|see|put|find)\s+(.+?)\s+on\s+(?:the\s+)?map$""", cmd)?.let { m ->
             return withScheduleEntity(m[1], kinds, ctx) { refs ->
                 val place = placeOf(refs[0], ctx) ?: return@withScheduleEntity done(AssistantIntent.OPEN, listOf(AssistantBlock.Text("${name(refs[0], ctx)} has no place on the map.")), ctx)
+                // API-034: a place without a coordinate (every place of a schedule-only event) has no pin to show.
+                val loc = ctx.bundle.location(place)
+                if (loc?.coordinate == null) return@withScheduleEntity done(AssistantIntent.OPEN, listOf(AssistantBlock.Text("${loc?.name ?: name(refs[0], ctx)} $NO_MAP_LOCATION_TEXT")), ctx)
                 done(AssistantIntent.OPEN, listOf(AssistantBlock.Text("Showing ${ctx.bundle.location(place)?.name ?: "it"} on the map.")), ctx, listOf(AssistantAction.open("map", EntityRef(RefKind.LOCATION, place))))
             }
         }
@@ -894,7 +901,8 @@ object AssistantRouter {
     /**
      * "What's on tonight": schedule items matching the time words ([EventSearch], time-only), not
      * ended, as a `timeline` titled "Happening now" / "Up next" / the words capitalised ("Tonight").
-     * Chips: "Make a plan for this" (plans can be made, no plan yet; `plan_make` with the input), "Show the map".
+     * Chips: "Make a plan for this" (plans can be made, no plan yet; `plan_make` with the input), "Show the map"
+     * (only when the Map tab is shown).
      */
     private fun whatsOn(keywords: String, input: String, ctx: AssistantContext): RoutedTurn {
         val items = EventSearch.search(ctx.bundle, keywords, ctx.now).filter { it.kind == SearchKind.SCHEDULE && it.timing != ItemTiming.ENDED }.map { it.id }
@@ -908,7 +916,7 @@ object AssistantRouter {
         } else {
             val chips = buildList {
                 if (ctx.canPlan && ctx.plan == null) add(Chip("Make a plan for this", AssistantAction.planMake(input.trim())))
-                add(Chip("Show the map", AssistantAction.open("map")))
+                if (Tab.MAP in ctx.bundle.display.tabs) add(Chip("Show the map", AssistantAction.open("map")))
             }
             listOf(AssistantBlock.Timeline(items, title = title), chips(chips))
         }
@@ -919,6 +927,10 @@ object AssistantRouter {
         val rest = cmd.replace(Regex("""\b(near me|nearby|closest|around me|near here|what s|whats|the|is|are|places?)\b"""), " ").trim().replace(Regex("""\s+"""), " ")
         val query = SearchQuery.keywords(rest).let { if (it == rest && SearchText.words(it).all { w -> w in SearchQuery.STOP_WORDS }) "" else it }.trim()
         val bundle = ctx.bundle
+        // API-034: no place has a pin (a schedule-only event): nothing can be near, say so plainly.
+        if (!bundle.display.hasMap || bundle.locations.none { it.coordinate != null }) {
+            return done(AssistantIntent.NEAR_ME, listOf(AssistantBlock.Text(NO_MAP_TEXT), AssistantBlock.Chips(suggestionChips(ctx))), ctx)
+        }
         val places = if (query.isEmpty()) {
             bundle.locations.filter { it.coordinate != null }.sortedWith(compareBy({ it.sortOrder }, { it.id })).map { it.id }
         } else {
@@ -1491,6 +1503,8 @@ object AssistantRouter {
             val meters = Geo.distanceMeters(user, point)
             val minutes = maxOf(1, ceil(meters * 1.2 / 1.3 / 60).toInt())
             blocks += AssistantBlock.Text("${loc.name} is about $minutes min on foot.")
+        } else if (point == null) {
+            blocks += AssistantBlock.Text("${loc.name} $NO_MAP_LOCATION_TEXT")
         } else {
             blocks += AssistantBlock.Text("Turn on location to see how far ${loc.name} is.")
         }

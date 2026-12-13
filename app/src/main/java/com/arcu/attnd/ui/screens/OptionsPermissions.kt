@@ -40,6 +40,7 @@ import com.arcu.attnd.data.log.PermissionLog
 import com.arcu.attnd.domain.PermissionRules
 import com.arcu.attnd.domain.PermissionStatus
 import com.arcu.attnd.domain.StatusBadge
+import com.arcu.attnd.ui.components.LocalEventHasMap
 import com.arcu.attnd.ui.components.SectionHeader
 
 /**
@@ -94,7 +95,8 @@ fun PermissionsSection(
     }
 
     SectionHeader("Permissions")
-    PermissionRow(
+    // API-034: a schedule-only event has no map, so nothing uses the position.
+    if (LocalEventHasMap.current) PermissionRow(
         title = "Location",
         status = location,
         statusText = PermissionRules.locationStatusText(location),

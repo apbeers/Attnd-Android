@@ -45,14 +45,15 @@ object ApiMapper {
     fun bundle(dto: BundleDto): EventBundle? {
         val event = event(dto.event) ?: return null
         val categories = dto.categories.orEmpty().filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val locations = dto.locations.orEmpty().mapNotNull { location(it) }
         return EventBundle(
             schemaVersion = dto.schemaVersion ?: 2,
             contentVersion = dto.contentVersion ?: event.contentVersion,
             updatedAt = EventTime.parse(dto.updatedAt),
             event = event,
-            display = display(dto.display, event),
+            display = display(dto.display, event, locations),
             categories = categories,
-            locations = dto.locations.orEmpty().mapNotNull { location(it) },
+            locations = locations,
             schedule = dto.schedule.orEmpty().mapNotNull { scheduleItem(it) },
             notifications = dto.notifications.orEmpty().mapNotNull { notification(it) },
             liveActivity = ContextMapper.liveActivity(dto.liveActivity),
@@ -93,9 +94,10 @@ object ApiMapper {
         )
     }
 
-    fun display(dto: DisplayDto?, event: Event): DisplayConfig {
+    fun display(dto: DisplayDto?, event: Event, locations: List<EventLocation> = emptyList()): DisplayConfig {
         val hasFlyer = event.flyerUrl != null
-        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl)
+        val hasMap = DisplayConfig.hasMap(dto?.map, locations)
+        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl).copy(hasMap = hasMap)
         return DisplayConfig.resolve(
             rawTabs = dto.tabs,
             rawDefaultTab = dto.defaultTab,
@@ -110,7 +112,7 @@ object ApiMapper {
             accentColor = dto.accentColor ?: event.accentColor,
             logoUrl = dto.logoUrl ?: event.logoUrl,
             hasFlyer = hasFlyer,
-        )
+        ).copy(hasMap = hasMap)
     }
 
     fun nearby(dto: NearbyItemDto?): NearbyEvent? {

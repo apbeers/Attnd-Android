@@ -163,10 +163,14 @@ private fun ShareButton(bundle: EventBundle, item: ScheduleItem) {
     }
 }
 
-/** The item's place (tap → its detail) with distance and walk, or "General". */
+/**
+ * The item's place (tap → its detail) with distance and walk, or "General"; nothing for an item without a place
+ * at an event that has no places at all (a schedule-only event, API-034).
+ */
 @Composable
 internal fun PlaceLink(bundle: EventBundle, item: ScheduleItem, onLocationClick: (Int) -> Unit) {
     val location = bundle.location(item.locationId)
+    if (location == null && item.locationName.isNullOrBlank() && bundle.locations.isEmpty()) return
     Column(Padded, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (location != null) {
             OutlinedButton(onClick = { onLocationClick(location.id) }) {

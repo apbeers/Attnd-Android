@@ -153,7 +153,8 @@ object LiveNotifications {
             builder.addAction(0, context.getString(R.string.live_action_skip), action(context, LiveUpdateReceiver.ACTION_SKIP, eventId, next))
         }
         val place = bundle.location(state.mapLocationId)?.takeIf { it.coordinate != null }
-        if (place != null && Tab.MAP in bundle.display.tabs) {
+        // API-034: only at an event with a map (display.map), a Map tab and a place with a pin.
+        if (place != null && bundle.display.hasMap && Tab.MAP in bundle.display.tabs) {
             builder.addAction(0, context.getString(R.string.live_action_map), open(context, eventId, OpenTarget.MapLocation(place.id)))
         }
         NotificationManagerCompat.from(context).notify(LIVE_NOTIFICATION_ID, builder.build())

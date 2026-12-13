@@ -120,6 +120,7 @@ import com.arcu.attnd.ui.components.withOpen
 import com.arcu.attnd.data.AssistantAvailability
 import kotlinx.coroutines.delay
 import com.arcu.attnd.ui.components.LocalScreenshotPosition
+import com.arcu.attnd.ui.components.LocalEventHasMap
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
 
@@ -139,6 +140,7 @@ fun AttndApp(viewModel: EventViewModel = viewModel(factory = EventViewModel.Fact
             LocalScreenshotMode provides state.isScreenshot,
             LocalScreenshotPosition provides state.screenshotShowsPosition,
             LocalScreenEnv provides screenEnv,
+            LocalEventHasMap provides (state.bundle?.display?.hasMap ?: true),
         ) {
             if (state.update.level == UpdateLevel.REQUIRED) {
                 UpdateRequiredScreen(state.update)

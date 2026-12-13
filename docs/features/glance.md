@@ -52,7 +52,11 @@ implements them. Pure rules in `domain/` with JVM tests (`RelativeTimeTest`, `Ge
   21.4.0, 200 ms), falling back to the rotation-vector sensor (+ declination); both corrected for the display
   rotation. Runs only while a composable showing an arrow is visible and resumed (`rememberHeading`,
   `LifecycleResumeEffect`, reference counted). **Position**: `UserLocationSource` (fused, high accuracy, 5 s) likewise
-  (`rememberUserLocation`); nothing without the location permission.
+  (`rememberUserLocation`); nothing without the location permission, and nothing at an event without a map.
+- **Schedule-only events** (API-034, `DisplayConfig.hasMap`: `display.map`, else true when any place has a valid
+  coordinate): `LocalEventHasMap` (provided at the app root) makes `rememberUserLocation` return null, so no position
+  is tracked and no distance, arrow or walk time shows; Options leaves out the Location permission row and the tour
+  its location card. `openScreen("map", place)` without a Map tab opens the place's detail (as iOS).
 - **Map**: tapping a pin selects it (no info window) and shows `SelectedLocationCard` (now / next, distance + arrow,
   heart, Details, Directions → Google Maps). Pins are `MarkerComposable` / `clusterItemContent` with a live dot and
   the "Next 7:30" label.

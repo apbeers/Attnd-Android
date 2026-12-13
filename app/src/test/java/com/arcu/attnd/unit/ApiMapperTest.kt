@@ -268,4 +268,24 @@ class ApiMapperTest {
         assertEquals(listOf(EventTab.HOME, EventTab.MAP, EventTab.SCHEDULE), bundle.display.layout.tabs)
         assertNotNull(ApiMapper.parseBundle("""{"event":{"id":1},"layout":"nonsense","live_activity":[1]}"""))
     }
+
+    /** API-034: `display.map` decodes leniently; missing, it is true when any place has a valid coordinate. */
+    @Test
+    fun displayMap_decodesWithAndWithoutTheKey() {
+        // Missing, a place with a coordinate: a map (FULL's Taco Truck).
+        assertTrue(ApiMapper.parseBundle(SampleBundles.FULL)!!.display.hasMap)
+        // Missing, no display and no places: no map.
+        assertFalse(ApiMapper.parseBundle(SampleBundles.MINIMAL)!!.display.hasMap)
+        // Missing, only null and 0,0 coordinates: no map.
+        val unknownOnly = """{"event": {"id": 1}, "display": {"tabs": ["schedule"]},
+            "locations": [{"id": 1, "latitude": 0.0, "longitude": 0.0}, {"id": 2, "latitude": null, "longitude": null}]}"""
+        assertFalse(ApiMapper.parseBundle(unknownOnly)!!.display.hasMap)
+        // Sent: wins over the places.
+        assertFalse(ApiMapper.parseBundle(SampleBundles.FULL.replace("\"secondary_pane\": \"now_next\",", "\"secondary_pane\": \"now_next\", \"map\": false,"))!!.display.hasMap)
+        val mapOn = """{"event": {"id": 1}, "display": {"map": true}, "locations": []}"""
+        assertTrue(ApiMapper.parseBundle(mapOn)!!.display.hasMap)
+        // A wrong type doesn't fail the bundle.
+        val wrongType = """{"event": {"id": 1}, "display": {"map": "yes"}, "locations": [{"id": 1, "latitude": 32.7, "longitude": -97.3}]}"""
+        assertNotNull(ApiMapper.parseBundle(wrongType))
+    }
 }

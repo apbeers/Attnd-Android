@@ -52,7 +52,9 @@ implements them. Pure rules in `domain/` with JVM tests on the shared fixture (`
 
 `OnboardingScreen` (cards `TourCard`, order from `tourCards`: the organizer's `OnboardingLayout`, else the built-in
 ones): shown the first time an event is joined (`DevicePrefs.onboardingSeen`) and from Options → **Tour**; Skip on
-every card, Back closes it. The location card asks for the location permission ("Allow location" / "Not now"); the
+every card, Back closes it. The location card asks for the location permission ("Allow location" / "Not now"); an
+event without a map (API-034 `hasMap`) leaves it out, also of the organizer's list, and its intro and plan cards don't
+mention the map or walking times; the
 notifications card asks for `POST_NOTIFICATIONS` (granting turns on organizer pushes); the `lock_screen` card asks for
 `POST_NOTIFICATIONS` first, then turns Follow on Lock Screen on. Plan chips open Ask Attnd with the plan as a proposal;
 the question opens Ask.
@@ -84,7 +86,8 @@ the runtime is in `live/`.
   segments in the theme accent, gaps `live_gap`, points at starts, progress = minutes since the first start; urgent →
   `BigTextStyle`), no colorize / custom views; manifest `POST_PROMOTED_NOTIFICATIONS`. Tap → urgent `update/<id>`,
   else Now's / Next's item (`schedule/<id>`) or timed place (`location/<id>`), none → `plan`. Actions: Skip (Next's
-  item), Map (Next's, else Now's, place: `attnd-open://<e>/map/<location>`; the detail when the Map tab is hidden),
+  item), Map (Next's, else Now's, place with a coordinate: `attnd-open://<e>/map/<location>`; only when the event has a
+  map, API-034 `hasMap`, and shows the Map tab),
   Dismiss (urgent). Swiping it away = not reposted that day (`deleteIntent`). Options offers "Live Updates are off for
   Attnd. Turn on" when `canPostPromotedNotifications()` is false (opens
   `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`).
