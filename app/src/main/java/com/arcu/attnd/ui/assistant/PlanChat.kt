@@ -2,6 +2,8 @@
 
 package com.arcu.attnd.ui.assistant
 
+import com.arcu.attnd.domain.OpenText
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -350,6 +352,8 @@ private fun ChatColumn(
                 follow = true
             },
         )
+        // API-037: "Asking about Juniper Lane" while the item / place / update the chat was opened from is current.
+        state.asking?.let { ref -> ref.name(bundle)?.let { name -> AskingAboutChip(name, onClose = controller::stopAsking) } }
         Composer(
             controller = controller,
             state = state,
@@ -840,4 +844,22 @@ fun RunningLateCard(text: String, cantMake: Boolean, chips: List<Chip>, onChip: 
             }
         }
     }
+}
+
+/** API-037: the chip above the composer naming what the chat was opened from, with its close button. */
+@Composable
+private fun AskingAboutChip(name: String, onClose: () -> Unit) {
+    val stop = OpenText.stop(name)
+    InputChip(
+        selected = false,
+        onClick = onClose,
+        label = { Text(OpenText.chip(name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingIcon = {
+            Icon(
+                Icons.Filled.Close, contentDescription = stop,
+                modifier = Modifier.size(18.dp).clickable(onClickLabel = stop, onClick = onClose),
+            )
+        },
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
 }

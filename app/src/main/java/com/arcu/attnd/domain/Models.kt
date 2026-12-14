@@ -55,6 +55,8 @@ data class Event(
     val context: EventContext? = null,
     /** API-023: the organizer's colours; null without a theme (then `accent_color`, else the brand). */
     val theme: EventTheme? = null,
+    /** API-035 (`bundle/` only): the server's short summary of the About text; null when missing (older servers). */
+    val aboutSummary: String? = null,
 ) {
     /** The zone every time in this event is displayed in. */
     val zone: ZoneId get() = EventTime.zoneOf(timezone)

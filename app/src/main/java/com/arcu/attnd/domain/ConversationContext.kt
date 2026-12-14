@@ -22,8 +22,22 @@ data class ConversationContext(
     val focus: EntityRef? = null,
     /** The last action's name ("schedule_add"). */
     val lastAction: String? = null,
+    /**
+     * API-037: the item / place / update the chat was opened from, while it is current (the chip shows). Not stored
+     * with the conversation: each opening of the chat sets it. [effective] puts it first in [shown] and makes it the focus.
+     */
+    val opened: EntityRef? = null,
 ) {
-    val isEmpty: Boolean get() = shown.isEmpty() && focus == null
+    val isEmpty: Boolean get() = shown.isEmpty() && focus == null && opened == null
+
+    /**
+     * The memory as the router and the model see it: with an open entity, it leads [shown] and is the [focus]
+     * (replacing an older focus; nothing else changes). Dropping [opened] falls back to what earlier turns showed.
+     */
+    fun effective(): ConversationContext {
+        val open = opened ?: return this
+        return copy(shown = (listOf(open) + shown.filter { it != open }).take(MAX_SHOWN), focus = open)
+    }
 
     /**
      * Records an answer: its blocks' entities in order and the focus. A turn that shows nothing (a sentence,
@@ -32,10 +46,13 @@ data class ConversationContext(
     fun record(turn: AssistantTurn): ConversationContext {
         val refs = turn.blocks.flatMap(::refs).distinct()
         val acted = turn.actions.firstNotNullOfOrNull(::target)
+        // API-037: the open entity stays current until an answer shows (or acts on) another entity.
+        val others = (refs + listOfNotNull(acted)).any { it != opened }
         return ConversationContext(
             shown = if (refs.isNotEmpty()) refs.take(MAX_SHOWN) else shown,
             focus = acted ?: refs.firstOrNull() ?: focus,
             lastAction = turn.actions.firstOrNull()?.name?.key ?: lastAction,
+            opened = opened?.takeUnless { others },
         )
     }
 

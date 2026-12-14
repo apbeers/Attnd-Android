@@ -52,6 +52,20 @@ class AssistantEvalTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    /** API-037: the `open.*` questions (the chat opened from an item / place) pass on the router. */
+    @Test
+    fun openedFromQuestionsRouter() {
+        val open = runner.catalogue.questions.filter { it.openedFrom != null }
+        assertTrue(open.size >= 4)
+        val failures = open.mapNotNull { q ->
+            val outcome = runner.run(q)
+            val grade = grader.grade(q, outcome)
+            if (grade.passed) null
+            else "${q.id} \"${q.text}\": ${grade.failures.joinToString("; ")} — answer: ${grader.answerText(outcome)}"
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
     @Test
     fun routerEval() {
         val mode = (System.getProperty("attnd.assistantEval") ?: System.getenv("ATTND_ASSISTANT_EVAL")).orEmpty().lowercase()

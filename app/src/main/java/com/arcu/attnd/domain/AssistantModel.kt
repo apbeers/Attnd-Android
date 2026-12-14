@@ -381,8 +381,13 @@ object AssistantModel {
     ): BudgetedPrompt {
         val bundle = ctx.bundle
         val zone = bundle.event.zone
-        val header = listOf(
+        // API-037: OPEN after NOW (kept when the budget trims, like the header): a tab always, an item / place /
+        // update while it is still the conversation's open focus.
+        val openLine = ctx.open?.takeIf { it.type == OpenContext.Type.TAB || (it.ref != null && it.ref == ctx.memory.opened) }
+            ?.let { OpenText.promptLine(it, bundle, ctx.locale) }
+        val header = listOfNotNull(
             "NOW: " + ctx.now.atZone(zone).format(DateTimeFormatter.ofPattern("EEEE, MMMM d, h:mm a", ctx.locale)) + " (event time, ${zone.id})",
+            openLine,
             "EVENT: ${clean(bundle.event.name)} — ${EventSearch.eventDetail(bundle.event, ctx.locale)}",
         )
         val facts = if (freshSession) listOfNotNull(eventInfo(bundle)?.let { "EVENT INFO: $it" }) else emptyList()
@@ -397,7 +402,16 @@ object AssistantModel {
         }
         val memory = if (shown.isEmpty()) emptyList() else listOf("SHOWN (\"it\", \"that\", \"the second one\" refer to these): " + shown.joinToString("; "))
         val history = if (freshSession) conversation.promptLines() else emptyList()
-        val items = retrieved.take(MAX_ITEMS).mapNotNull { line(it, ctx) }
+        // API-037: the open item / place leads ITEMS.
+        val openResult = ctx.memory.opened?.let { ref ->
+            when (ref.kind) {
+                RefKind.SCHEDULE -> bundle.scheduleItem(ref.id)?.let { SearchResult(SearchKind.SCHEDULE, it.id, it.name, emptyList(), 0.0) }
+                RefKind.LOCATION -> bundle.location(ref.id)?.let { SearchResult(SearchKind.LOCATION, it.id, it.name, emptyList(), 0.0) }
+                RefKind.UPDATE -> null
+            }
+        }
+        val ordered = listOfNotNull(openResult) + retrieved.filter { r -> openResult == null || !(r.kind == openResult.kind && r.id == openResult.id) }
+        val items = ordered.take(MAX_ITEMS).mapNotNull { line(it, ctx) }
         return budget(PromptParts(header, facts, listOf(scheduleLine), memory, history, items, clean(input, 300), tools), limit)
     }
 

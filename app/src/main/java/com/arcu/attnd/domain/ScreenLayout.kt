@@ -518,6 +518,34 @@ object AboutText {
     private fun normalized(text: String): String = text.lowercase().split(SEPARATORS).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
+/**
+ * API-035: Home's About card, collapsed first. [collapsedText] is shown collapsed (the summary, or the full text
+ * cut to [collapsedLines] lines when there is no summary); [toggles] = Show more / Show less is offered.
+ */
+data class AboutCollapse(val collapsedText: String, val collapsedLines: Int?, val toggles: Boolean)
+
+object AboutSummary {
+    const val SHOW_MORE = "Show more"
+    const val SHOW_LESS = "Show less"
+    const val SHOW_MORE_DESCRIPTION = "Show the full About text"
+
+    /** Without a summary (older servers, `null`), the full text is cut to this many lines. */
+    const val COLLAPSED_LINES = 4
+
+    private val SPACES = Regex("""\s+""")
+
+    /** [full] = the merged About text ([AboutText.merged]); [summary] = `event.about_summary`. */
+    fun collapse(full: String, summary: String?): AboutCollapse {
+        val s = summary?.trim().orEmpty()
+        if (s.isEmpty()) return AboutCollapse(full, COLLAPSED_LINES, toggles = full.isNotBlank())
+        if (same(s, full)) return AboutCollapse(full, null, toggles = false)
+        return AboutCollapse(s, null, toggles = true)
+    }
+
+    /** Equal once trimmed with every run of whitespace collapsed to one space. */
+    fun same(a: String, b: String): Boolean = a.trim().replace(SPACES, " ") == b.trim().replace(SPACES, " ")
+}
+
 // MARK: Catalogue 2 screens (API-027)
 
 /**

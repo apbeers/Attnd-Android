@@ -9,8 +9,8 @@ package com.arcu.attnd.domain
  * and an object with nothing in it is null.
  */
 
-/** A link the organizer added ("Bag policy", "Artist site"); `https` with a host only. */
-data class ContextLink(val title: String, val url: String)
+/** A link the organizer added ("Bag policy", "Artist site"); `https` with a host only. [kind]: API-036. */
+data class ContextLink(val title: String, val url: String, val kind: LinkKind = LinkKind.WEBSITE)
 
 /** One FAQ entry ("Can I bring a bag?" · "Clear bags only."). */
 data class FaqEntry(val question: String, val answer: String)
@@ -54,6 +54,8 @@ data class EventContext(
     val gettingThere: String = "",
     val weatherPlan: String = "",
     val links: List<ContextLink> = emptyList(),
+    /** API-036: the organizer, sponsors, partners… (≤ 20); empty on older servers. */
+    val involved: List<InvolvedParty> = emptyList(),
 ) {
     val isEmpty: Boolean get() = this == EventContext()
 }
@@ -80,6 +82,8 @@ data class Performer(
     val genres: List<String> = emptyList(),
     /** API-030: the artist page in Apple Music, only an https link to music.apple.com (or a subdomain). */
     val appleMusicUrl: String? = null,
+    /** API-036: the performer's own site and profiles (≤ 5); empty on older servers. */
+    val links: List<ContextLink> = emptyList(),
 )
 
 data class ScheduleItemContext(

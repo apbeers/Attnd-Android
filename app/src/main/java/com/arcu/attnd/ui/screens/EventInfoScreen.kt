@@ -17,6 +17,7 @@ import com.arcu.attnd.ui.components.DetailHost
 import com.arcu.attnd.ui.components.ScreenComponentView
 import com.arcu.attnd.ui.components.rememberNow
 import com.arcu.attnd.ui.components.rememberSections
+import com.arcu.attnd.ui.sections.InvolvedSection
 
 /**
  * The event's info (iOS `EventInfoView`, from Options' "About this event" and search's event result),
@@ -36,6 +37,8 @@ fun EventInfoScreen(bundle: EventBundle, onLocation: (Int) -> Unit, modifier: Mo
         sections.forEach { section ->
             ScreenComponentView(ComponentCatalogue.component(section, screen = LayoutScreen.EVENT_INFO), detail = detail)
         }
+        // API-036: the page ends with Organizer & sponsors (after the event's links), hidden when empty.
+        InvolvedSection(bundle.event.context?.involved.orEmpty())
     }
 }
 

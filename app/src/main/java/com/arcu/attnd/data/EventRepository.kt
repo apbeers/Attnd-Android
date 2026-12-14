@@ -9,6 +9,7 @@ import com.arcu.attnd.data.api.LeaveRequest
 import com.arcu.attnd.data.net.ApiException
 import com.arcu.attnd.data.prefs.DevicePrefs
 import com.arcu.attnd.domain.AnswerReport
+import com.arcu.attnd.domain.OpenContext
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.AppUpdate
 import com.arcu.attnd.domain.Event
@@ -199,7 +200,7 @@ class EventRepository(
      * API-033 "Report this answer" for the joined event: posts it, retrying once on a network error (nothing is kept
      * for later), and logs `assistant.report` (never the text). The caller thanks the person whatever comes back.
      */
-    suspend fun reportAnswer(answer: String, question: String?, reason: AnswerReport.Reason?, note: String?): AnswerReport.Result =
+    suspend fun reportAnswer(answer: String, question: String?, reason: AnswerReport.Reason?, note: String?, open: OpenContext? = null): AnswerReport.Result =
         withContext(io) {
             val eventId = prefs.eventId ?: return@withContext AnswerReport.Result.FAILED.also {
                 AppLog.info(LogEvent.ASSISTANT_REPORT, "Answer report not sent: no event", mapOf("result" to it.wire) + AnswerReport.logFields(reason, answer))
@@ -211,6 +212,7 @@ class EventRepository(
                 note = note?.trim()?.take(AnswerReport.NOTE_MAX)?.takeIf { it.isNotEmpty() },
                 deviceId = deviceId(),
                 appVersion = appVersion,
+                context = open?.json(),
             )
             var outcome = runSuspendCatching { api.reportAnswer(eventId, request) }
             if (outcome.exceptionOrNull() is IOException) outcome = runSuspendCatching { api.reportAnswer(eventId, request) }

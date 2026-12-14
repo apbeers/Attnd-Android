@@ -1,5 +1,11 @@
 package com.arcu.attnd.ui.screens
 
+import com.arcu.attnd.domain.RefKind
+
+import com.arcu.attnd.domain.EntityRef
+
+import com.arcu.attnd.ui.components.TrackOpenDetail
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -581,6 +587,8 @@ fun EventMap(
         }
 
         if (selected != null && showsPlaceCard) {
+            // API-037: an open pin card is what the chat is opened from.
+            TrackOpenDetail(EntityRef(RefKind.LOCATION, selected.id))
             // Beside the floating toolbar (it stays usable), above the navigation.
             SelectedLocationCard(
                 bundle = bundle,

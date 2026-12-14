@@ -2,6 +2,7 @@ package com.arcu.attnd.data.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /*
  * Request bodies the app sends (see API_V2.md). The app writes them and never decodes them, so their required
@@ -67,4 +68,6 @@ data class AnswerReportRequest(
     @SerialName("device_id") val deviceId: String? = null,
     val platform: String = PLATFORM,
     @SerialName("app_version") val appVersion: String? = null,
+    /** API-037: what the chat was opened from, `{"type", "id", "tab"}` ([com.arcu.attnd.domain.OpenContext.json]). */
+    val context: JsonObject? = null,
 )

@@ -91,6 +91,7 @@ object ApiMapper {
             websiteUrl = WebLinks.httpsUrl(dto.websiteUrl),
             context = ContextMapper.eventContext(dto.context),
             theme = ContextMapper.theme(dto.theme),
+            aboutSummary = dto.aboutSummary?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

@@ -18,6 +18,7 @@ import com.arcu.attnd.domain.ConfirmKind
 import com.arcu.attnd.domain.ConversationTurn
 import com.arcu.attnd.domain.DistanceUnits
 import com.arcu.attnd.domain.EntityRef
+import com.arcu.attnd.domain.OpenContext
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.Hearts
 import com.arcu.attnd.domain.MySchedule
@@ -125,7 +126,11 @@ data class EvalQuestion(
     val expectModel: EvalExpect?,
     val expectRouter: EvalExpect?,
     val notes: String,
+    /** API-037: the chat is opened from this item / place (`opened_from`: type, name, start). */
+    val openedFrom: EvalOpened? = null,
 )
+
+data class EvalOpened(val type: String, val name: String, val start: String?)
 
 data class EvalFixture(val now: String, val locale: String, val userAt: String?, val mySchedule: List<Pair<String, String>>)
 
@@ -163,6 +168,12 @@ class EvalCatalogue(val version: Int, val fixture: EvalFixture, val questions: L
                     expectModel = (q["expect_model"] as? JsonObject)?.let(EvalExpect::of),
                     expectRouter = (q["expect_router"] as? JsonObject)?.let(EvalExpect::of),
                     notes = q["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    openedFrom = (q["opened_from"] as? JsonObject)?.let { o ->
+                        EvalOpened(
+                            o.getValue("type").jsonPrimitive.content, o.getValue("name").jsonPrimitive.content,
+                            o["start"]?.jsonPrimitive?.contentOrNull,
+                        )
+                    },
                 )
             }
             return EvalCatalogue(root.getValue("version").jsonPrimitive.intOrNull ?: 0, fixture, questions)
@@ -223,11 +234,27 @@ class AssistantEvalRunner(private val model: EvalModel? = null) {
 
     fun run(question: EvalQuestion): EvalOutcome {
         val c = Conversation(baseContext())
+        question.openedFrom?.let { opened ->
+            // API-037: as the app does from the detail screen (OpenContext → the memory's open focus).
+            val ref = checkNotNull(openedRef(opened)) { "eval: ${question.id} opened from unknown ${opened.name}" }
+            val tab = if (ref.kind == RefKind.SCHEDULE) "schedule" else "locations"
+            c.ctx = c.ctx.copy(open = OpenContext.of(ref, tab, bundle))
+            c.conversation = c.conversation.copy(memory = c.conversation.memory.copy(opened = ref))
+        }
         for (id in chain(question)) {
             val earlier = checkNotNull(catalogue.question(id)) { "eval: ${question.id} follows unknown $id" }
             turn(earlier.text, c)
         }
         return turn(question.text, c)
+    }
+
+    /** The item (by name and start) or place (by name) a question's chat is opened from. */
+    fun openedRef(opened: EvalOpened): EntityRef? = when (opened.type) {
+        "schedule_item" -> bundle.schedule.firstOrNull {
+            it.name == opened.name && (opened.start == null || it.startTime?.toInstant() == Instant.parse(opened.start))
+        }?.let { EntityRef(RefKind.SCHEDULE, it.id) }
+        "location" -> bundle.locations.firstOrNull { it.name == opened.name }?.let { EntityRef(RefKind.LOCATION, it.id) }
+        else -> null
     }
 
     /** The `follows` chain, earliest first (follows of follows included). */
@@ -262,7 +289,7 @@ class AssistantEvalRunner(private val model: EvalModel? = null) {
     fun turn(input: String, c: Conversation): EvalOutcome {
         val started = System.nanoTime()
         val text = input.trim()
-        c.ctx = c.ctx.copy(memory = c.conversation.memory)
+        c.ctx = c.ctx.copy(memory = c.conversation.memory.effective())
         val ctx = c.ctx
         val out = EvalOutcome()
 

@@ -34,6 +34,8 @@ data class AssistantContext(
     val schedule: MySchedule = MySchedule(),
     /** What the conversation showed ("add it", "the second one"). */
     val memory: ConversationContext = ConversationContext(),
+    /** API-037: what the chat was opened from (the model prompt's `OPEN:` line); null outside the app's chat. */
+    val open: OpenContext? = null,
 ) {
     val blockContext: BlockContext get() = BlockContext(bundle, plan, now)
 
@@ -140,6 +142,10 @@ object AssistantRouter {
 
         // Safety first (the eval, Nov 22, 2026): 911 and the event's help points, never a search.
         safetyTurn(cmd, ctx)?.let { return it }
+
+        // API-037: the chat was opened from an item / place and no later answer showed another entity: a question
+        // without a subject ("when does it start", "where is it") is about it.
+        openTurn(cmd, ctx)?.let { return it }
 
         if (cmd == "undo" || cmd == "undo that") {
             if (plan == null) return noPlan(ctx)
@@ -1566,6 +1572,47 @@ object AssistantRouter {
         val items = refs.mapNotNull { if (it.kind == RefKind.SCHEDULE) ctx.bundle.scheduleItem(it.id) else null }
         if (items.size != refs.size || items.size <= 1 || items.map { command(it.name) }.toSet().size != 1) return null
         return items.filter { stillOn(it, ctx) }.minByOrNull { it.startTime?.toInstant() ?: Instant.MAX }?.let { EntityRef(RefKind.SCHEDULE, it.id) }
+    }
+
+    private val OPEN_WHEN = Regex("""^(?:when|what time)(?: (?:is|does|do|will|s))?(?: (?:it|this|that|they|this one|that one))?(?: (?:start|starts|begin|begins|play|on|open|opens|happen|happening))?$""")
+    private val OPEN_WHERE = Regex("""^where(?: (?:is|s|are|does|do))?(?: (?:it|this|that|they|this one|that one))?(?: (?:at|located|playing|happening|on))?$""")
+
+    /**
+     * API-037 (`assistant-open.md`): with the open entity still the focus, "when does it start" → "Juniper Lane starts at
+     * 7:00 PM on Saturday at Panther Island Pavilion." with its card; "where is it" → "Juniper Lane is at Panther Island
+     * Pavilion." with the place's card (a place: its card). Everything else ("add this", "what do they sell") reaches
+     * the other rules, whose references resolve to the same focus ([ConversationContext.effective]).
+     */
+    fun openTurn(cmd: String, ctx: AssistantContext): RoutedTurn? {
+        val open = ctx.memory.opened?.takeIf { it == ctx.memory.focus && it.exists(ctx.bundle) } ?: return null
+        val bundle = ctx.bundle
+        val zone = bundle.event.zone
+        if (cmd != "what time is it" && OPEN_WHEN.matches(cmd)) {
+            val item = if (open.kind == RefKind.SCHEDULE) bundle.scheduleItem(open.id) else null
+            val start = item?.startTime ?: return null
+            val at = start.atZoneSameInstant(zone)
+            val time = at.format(DateTimeFormatter.ofPattern("h:mm a", ctx.locale))
+            val day = at.dayOfWeek.getDisplayName(TextStyle.FULL, ctx.locale)
+            val place = (bundle.location(item.locationId)?.name ?: item.locationName)?.takeIf { it.isNotBlank() }
+            val verb = if (start.toInstant().isAfter(ctx.now)) "starts" else "started"
+            val text = "${item.name} $verb at $time on $day" + (place?.let { " at $it" } ?: "") + "."
+            return done(AssistantIntent.FACTS, listOf(AssistantBlock.Text(text), BlockValidator.card(open), chips(entityChips(open, ctx))), ctx)
+        }
+        if (OPEN_WHERE.matches(cmd)) {
+            return when (open.kind) {
+                RefKind.SCHEDULE -> {
+                    val item = bundle.scheduleItem(open.id) ?: return null
+                    val place = bundle.location(item.locationId)
+                    val name = place?.name ?: item.locationName?.takeIf { it.isNotBlank() } ?: return null
+                    val card = place?.let { BlockValidator.card(EntityRef(RefKind.LOCATION, it.id)) } ?: BlockValidator.card(open)
+                    val chipsFor = place?.let { EntityRef(RefKind.LOCATION, it.id) } ?: open
+                    done(AssistantIntent.FACTS, listOf(AssistantBlock.Text("${item.name} is at $name."), card, chips(entityChips(chipsFor, ctx))), ctx)
+                }
+                RefKind.LOCATION -> done(AssistantIntent.FACTS, listOf(BlockValidator.card(open), chips(entityChips(open, ctx))), ctx)
+                RefKind.UPDATE -> null
+            }
+        }
+        return null
     }
 
     /** "When is it", "where is that": the thing the conversation just showed. */

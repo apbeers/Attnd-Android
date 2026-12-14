@@ -7,6 +7,9 @@ import com.arcu.attnd.domain.ContextLink
 import com.arcu.attnd.domain.EventContext
 import com.arcu.attnd.domain.EventTheme
 import com.arcu.attnd.domain.FaqEntry
+import com.arcu.attnd.domain.InvolvedParty
+import com.arcu.attnd.domain.InvolvedRole
+import com.arcu.attnd.domain.LinkKind
 import com.arcu.attnd.domain.LiveActivitySettings
 import com.arcu.attnd.domain.LocationContext
 import com.arcu.attnd.domain.MenuEntry
@@ -42,6 +45,7 @@ object ContextMapper {
             gettingThere = o.text("getting_there").orEmpty(),
             weatherPlan = o.text("weather_plan").orEmpty(),
             links = links(o),
+            involved = o.list("involved").mapNotNull(::involved),
         ).takeUnless { it.isEmpty }
     }
 
@@ -77,6 +81,7 @@ object ContextMapper {
             bio = o.text("bio").orEmpty(),
             genres = o.list("genres").mapNotNull { it.string()?.trim()?.takeIf(String::isNotEmpty) },
             appleMusicUrl = AppleMusicLinks.of(o.text("apple_music_url")),
+            links = links(o),
         )
     }
 
@@ -135,10 +140,20 @@ object ContextMapper {
         return MenuEntry(name = name, price = price.orEmpty(), note = o.text("note").orEmpty())
     }
 
+    /** API-036: `event.context.involved[]`; an entry without a name is skipped, an unknown role is `other`. */
+    fun involved(element: JsonElement?): InvolvedParty? {
+        val o = element as? JsonObject ?: return null
+        val name = o.text("name") ?: return null
+        return InvolvedParty(name = name, role = InvolvedRole.of(o.text("role")), note = o.text("note").orEmpty(), links = links(o))
+    }
+
+    /** `links[]`: https only; `kind` unknown or missing (older servers) → website; no title → the kind's name or the host. */
     private fun links(o: JsonObject): List<ContextLink> = o.list("links").mapNotNull { element ->
         val link = element as? JsonObject ?: return@mapNotNull null
         val url = WebLinks.httpsUrl(link.text("url")) ?: return@mapNotNull null
-        ContextLink(title = link.text("title") ?: WebLinks.host(url) ?: url, url = url)
+        val kind = LinkKind.of(link.text("kind"))
+        val fallback = kind.label.takeIf { kind != LinkKind.WEBSITE } ?: WebLinks.host(url) ?: url
+        ContextLink(title = link.text("title") ?: fallback, url = url, kind = kind)
     }
 
     // ── Lenient accessors ───────────────────────────────────────────────────

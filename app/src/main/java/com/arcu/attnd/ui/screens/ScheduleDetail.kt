@@ -2,6 +2,8 @@
 
 package com.arcu.attnd.ui.screens
 
+import com.arcu.attnd.ui.components.TrackOpenDetail
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -96,6 +98,7 @@ fun ScheduleItemDetail(
         // The one renderer draws each section (ScreenComponentView's item-detail branches call the parts below).
         val detail = DetailHost(bundle, item = item, onLocation = onLocationClick)
         val subject = EntityRef(RefKind.SCHEDULE, item.id)
+        TrackOpenDetail(subject)
         DetailSections(sections, LayoutScreen.ITEM_DETAIL) { section ->
             ScreenComponentView(ComponentCatalogue.component(section, subject, LayoutScreen.ITEM_DETAIL), detail = detail)
         }
