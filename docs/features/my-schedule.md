@@ -86,7 +86,9 @@ Identifiers (`MyPlanTab`, `PlanStore`, `plan_*` actions, `planOpen`), storage ke
   callbacks.
 - **Schedule tab** (`ScheduleScreen`): `MyScheduleHeader`, `OrganizerChangeRow` (Find Another = `EventViewModel.
   findAnother`: a `swap <name>` turn in Ask Attnd when the plan button is there and the item isn't cancelled, else the
-  search sheet), ended rows at alpha 0.5, then "Saved Places"; `showsMySchedule` from the `schedule_tab` layout.
+  search sheet), ended rows at alpha 0.5, then "Saved Places"; `showsMySchedule` from the `schedule_tab` layout. While
+  My schedule is entirely empty and no search runs, one `HeartHintRow` (outline heart in the accent colour +
+  `MyScheduleText.EMPTY`, API-038) sits in its place; Home's Up Next and the chat's Your Day show the same hint.
 - **Share** (`MyScheduleHeader` in `ui/screens/ScheduleShare.kt`): a QR icon ("Share my schedule") when
   `scheduleShareLink()` has a link (`PlanShare.scheduleLink`); the sheet ("Share My Schedule") shows the QR, the title
   "My schedule at <event>" with "N items, read-only…", Share and Copy link (`AssistantController.shareFromBlock(

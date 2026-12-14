@@ -111,6 +111,18 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   `PhotoCreditLine`): `image_credit` over the place photo's bottom-end corner on a dark scrim, replaced by the
   `image_attribution_url` authors (linked) once loaded (`PhotoAttribution`, `PhotoAttributionLoader`, memory only,
   like the photo).
+- **Home's About** (API-035, `HomeAboutCard` in `ComponentView.kt`, only on Home: `ComponentHost.isHome`): collapsed
+  shows `event.about_summary` with **Show more** (TalkBack "Show the full About text"), expanded the full merged text
+  (`AboutText.merged`) with **Show less**; no button when they are the same (`AboutSummary.collapse`: trimmed,
+  whitespace collapsed); without a summary (older servers) the full text cut to 4 lines, the button only when it is
+  cut. Expanded per event for this launch (an in-memory map, never stored). The card ends with Organizer & sponsors.
+- **Links for everyone involved** (API-036, `domain/Links.kt`, `ContextSections.kt`): every link row has an icon by
+  `kind` (`linkIcon`: globe for websites; Material has no brand glyphs, so the nearest symbol); place detail = links +
+  the website (`l<id>`), item detail = links (`s<id>`) and each performer's links and Apple Music under that performer
+  (`s<id>`, log target `performer`), event info = the event's links, then **Organizer & sponsors**
+  (`InvolvedSection`: name, role in small text, note, links; `e`) at the end of the page and in Home's About card.
+  Every tap goes through `rememberLinkOpener`: `LocalLinkTaps` → `EventViewModel.onLinkTap` (usage `link_tap`
+  `<target>.<sha256 8>`, `LinkTap.usageDetail`; log `ui.link_tap` target / kind / id / host), then the browser.
 - **Places "3 events" disclosure** (`PlaceEventsDisclosure`, rule `PlaceEvents`): a place's upcoming items inline, or
   "2 ended" greyed; tap → the item.
 - **Catalogue 2 tab screens**: **Schedule** (`ScheduleScreen.kt`, `TabListLayout.schedule`: the list style, My

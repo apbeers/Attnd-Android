@@ -81,6 +81,11 @@ import com.arcu.attnd.domain.TabLayout
 import com.arcu.attnd.domain.UnreadUpdates
 import com.arcu.attnd.domain.UpdateLevel
 import com.arcu.attnd.domain.UsageMetric
+import com.arcu.attnd.domain.LinkTap
+import com.arcu.attnd.domain.OpenContext
+import com.arcu.attnd.ui.components.OpenDetails
+import com.arcu.attnd.domain.LinkTaps
+import com.arcu.attnd.domain.WebLinks
 import com.arcu.attnd.live.LiveUpdateController
 import com.arcu.attnd.ui.assistant.AssistantController
 import com.arcu.attnd.ui.assistant.AssistantHost
@@ -1147,10 +1152,21 @@ class EventViewModel(
 
     fun closeSearch() = nav.closeSearch()
 
-    /** The My plan button (plan §4.3): opens My plan with its bar focused. */
+    /** API-037: the details on screen (what the chat is opened from); the screens add and remove themselves. */
+    val openDetails = OpenDetails()
+
+    /**
+     * The My plan button (plan §4.3): opens My plan with its bar focused. API-037: records what was open (a detail,
+     * else the selected tab) for the assistant.
+     */
     fun openPlan() {
         if (screenshotMode) return
         AppLog.debug(LogEvent.UI_SCREEN, "Screen plan", mapOf("name" to "plan"))
+        repository.bundle.value?.let { bundle ->
+            val state = uiState.value
+            val tab = if (state.showOptions) "options" else state.selectedEventTab.key
+            assistantController.opened(OpenContext.of(openDetails.current, tab, bundle))
+        }
         nav.showPlan(focus = true)
     }
 
@@ -1255,6 +1271,15 @@ class EventViewModel(
     fun onScheduleItemShown(itemId: Int) {
         LogContext.screen = "schedule_item"
         track(UsageMetric.SCHEDULE_ITEM_VIEW, itemId.toString())
+    }
+
+    /** API-036: a link was opened: usage `link_tap` (`<target>.<sha256 8>`) and `ui.link_tap` (never the full URL). */
+    fun onLinkTap(tap: LinkTap) {
+        AppLog.info(
+            LogEvent.UI_LINK_TAP, "Link opened",
+            "target" to tap.target.logName, "kind" to tap.kind.key, "id" to tap.id, "host" to WebLinks.host(tap.url),
+        )
+        tap.usageDetail?.let { track(LinkTaps.METRIC, it) }
     }
 
     /** A search was submitted or settled. The text itself is never reported. */

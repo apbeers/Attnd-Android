@@ -18,7 +18,8 @@ object MyScheduleText {
     const val REMOVE = "Remove from My Schedule"
     const val SAVED_PLACES = "Saved Places"
     const val REMIND_ME = "Remind Me"
-    const val EMPTY = "Add things to your schedule to see them here"
+    /** API-038: the heart hint wherever My schedule is empty (Home, the chat, the Schedule tab). */
+    const val EMPTY = "Tap the heart on any item or place to add it to your schedule."
     const val NOTHING_YET = "Nothing in your schedule yet."
     const val TIME_DIALOG_TITLE = "When?"
     const val TIME_DIALOG_MESSAGE = "Pick a time for it in your schedule, or keep it saved without one."

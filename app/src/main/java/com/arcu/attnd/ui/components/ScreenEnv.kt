@@ -1,9 +1,11 @@
 package com.arcu.attnd.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.arcu.attnd.domain.EntityRef
 import com.arcu.attnd.domain.EventBundle
 import com.arcu.attnd.domain.LayoutScreen
 import com.arcu.attnd.domain.LayoutSection
@@ -27,6 +29,33 @@ data class ScreenEnv(
 }
 
 val LocalScreenEnv = staticCompositionLocalOf { ScreenEnv() }
+
+/**
+ * API-037: the item / place / update details on screen (a detail, the detail beside the list on unfolded layouts, an
+ * open map pin card), newest last: what the chat is opened from. Main thread only.
+ */
+class OpenDetails {
+    private val shown = mutableListOf<EntityRef>()
+
+    /** The detail opened last that is still on screen. */
+    val current: EntityRef? get() = shown.lastOrNull()
+
+    fun add(ref: EntityRef) { shown += ref }
+
+    fun remove(ref: EntityRef) { shown.lastIndexOf(ref).takeIf { it >= 0 }?.let { shown.removeAt(it) } }
+}
+
+val LocalOpenDetails = staticCompositionLocalOf<OpenDetails?> { null }
+
+/** Records [ref] as on screen while this composable is (see [OpenDetails]). */
+@Composable
+fun TrackOpenDetail(ref: EntityRef) {
+    val details = LocalOpenDetails.current ?: return
+    DisposableEffect(details, ref) {
+        details.add(ref)
+        onDispose { details.remove(ref) }
+    }
+}
 
 /**
  * The sections [screen] draws for a subject, in order (rules in [ScreenLayout.resolve]). [withinWalk] is the

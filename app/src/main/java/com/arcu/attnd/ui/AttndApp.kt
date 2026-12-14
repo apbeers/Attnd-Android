@@ -121,6 +121,9 @@ import com.arcu.attnd.data.AssistantAvailability
 import kotlinx.coroutines.delay
 import com.arcu.attnd.ui.components.LocalScreenshotPosition
 import com.arcu.attnd.ui.components.LocalEventHasMap
+import com.arcu.attnd.ui.sections.LocalLinkTaps
+import com.arcu.attnd.ui.components.LocalOpenDetails
+import com.arcu.attnd.domain.LinkTap
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
 
@@ -136,11 +139,14 @@ fun AttndApp(viewModel: EventViewModel = viewModel(factory = EventViewModel.Fact
             modelAvailable = state.assistant.availability == AssistantAvailability.AVAILABLE,
             hasSchedule = state.mySchedule?.isEmpty == false,
         )
+        val linkTaps = remember(viewModel) { { tap: LinkTap -> viewModel.onLinkTap(tap) } }
         CompositionLocalProvider(
             LocalScreenshotMode provides state.isScreenshot,
             LocalScreenshotPosition provides state.screenshotShowsPosition,
             LocalScreenEnv provides screenEnv,
             LocalEventHasMap provides (state.bundle?.display?.hasMap ?: true),
+            LocalLinkTaps provides linkTaps,
+            LocalOpenDetails provides viewModel.openDetails,
         ) {
             if (state.update.level == UpdateLevel.REQUIRED) {
                 UpdateRequiredScreen(state.update)
@@ -558,6 +564,7 @@ private fun TabContent(
                     onEventInfo = { viewModel.open(OpenRequest(eventId, OpenTarget.EventInfo)) },
                     onSavedPlaces = viewModel::showSavedPlaces,
                     onOptions = if (showOptions) ({ viewModel.showOptions(true) }) else null,
+                    isHome = true,
                 )
             }
             HomeScreen(

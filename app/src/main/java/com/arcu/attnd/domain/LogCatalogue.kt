@@ -19,7 +19,7 @@ enum class LogEvent(
     ASSISTANT_PROMPT_TRIMMED("assistant.prompt_trimmed", LogCategory.ASSISTANT, LogLevel.DEBUG, listOf("dropped"), setOf("dropped", "tokens", "budget")),
     ASSISTANT_REPORT("assistant.report", LogCategory.ASSISTANT, LogLevel.INFO, listOf("result"), setOf("result", "reason", "answer_len")),
     ASSISTANT_REQUEST("assistant.request", LogCategory.ASSISTANT, LogLevel.INFO, listOf("kind", "name", "ms", "ok"), setOf("kind", "name", "ms", "ok", "results", "query_len")),
-    ASSISTANT_TURN("assistant.turn", LogCategory.ASSISTANT, LogLevel.INFO, listOf("path", "intent", "ms", "blocks"), setOf("path", "intent", "ms", "blocks", "query_len", "fallback", "tool_calls")),
+    ASSISTANT_TURN("assistant.turn", LogCategory.ASSISTANT, LogLevel.INFO, listOf("path", "intent", "ms", "blocks"), setOf("path", "intent", "ms", "blocks", "query_len", "fallback", "tool_calls", "opened")),
     AUTH_ATTEST_FAILED("auth.attest.failed", LogCategory.AUTH, LogLevel.WARNING, listOf("kind", "error"), setOf("kind", "error", "domain", "code", "status", "retry_after_s")),
     AUTH_ATTEST_FINISHED("auth.attest.finished", LogCategory.AUTH, LogLevel.INFO, listOf("kind", "ms", "ok"), setOf("kind", "ms", "ok", "status")),
     AUTH_ATTEST_STARTED("auth.attest.started", LogCategory.AUTH, LogLevel.INFO, listOf("kind"), setOf("kind")),
@@ -137,6 +137,7 @@ enum class LogEvent(
     UI_ERROR_SHOWN("ui.error.shown", LogCategory.UI, LogLevel.WARNING, listOf("kind"), setOf("kind", "status")),
     UI_HANG("ui.hang", LogCategory.UI, LogLevel.WARNING, listOf("ms"), setOf("ms")),
     UI_LAYOUT_LOOP("ui.layout_loop", LogCategory.UI, LogLevel.WARNING, listOf("view", "changes"), setOf("view", "changes")),
+    UI_LINK_TAP("ui.link_tap", LogCategory.UI, LogLevel.INFO, listOf("target", "kind"), setOf("target", "kind", "id", "host")),
     UI_SCREEN("ui.screen", LogCategory.UI, LogLevel.DEBUG, listOf("name"), setOf("name", "id"));
 
     companion object {

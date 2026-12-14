@@ -1,5 +1,7 @@
 package com.arcu.attnd.ui.assistant
 
+import com.arcu.attnd.domain.OpenContext
+
 import com.arcu.attnd.data.EventRepository
 import com.arcu.attnd.data.HeartStore
 import com.arcu.attnd.data.OnDeviceAssistant
@@ -166,6 +168,10 @@ data class AssistantState(
     val peek: String? = null,
     /** API-033: turns reported from this chat (their menu says "Reported"); not stored. */
     val reportedTurns: Set<Long> = emptySet(),
+    /** API-037: what the chat was last opened from (sent with a report, logged as `opened`). */
+    val openContext: OpenContext? = null,
+    /** API-037: the chip "Asking about <name>" while the open item / place / update is the focus. */
+    val asking: EntityRef? = null,
 ) {
     /** The follow-up chips above the composer: the last turn's chips. */
     val followUps: List<Chip> get() = turns.lastOrNull()?.takeIf { !it.streaming }?.blocks?.lastOrNull { it is AssistantBlock.Chips }
@@ -221,6 +227,8 @@ class AssistantController(
     private val samples = ArrayDeque<LocationSample>()
     private val dismissedSkips = HashSet<Int>()
     private var lateLoggedFor: Int? = null
+    /** API-037: the entity the chat was opened from while it is current (not stored with the conversation). */
+    private var openRef: EntityRef? = null
 
     /** The source of the write being executed (for `plan.edit`'s `source`). */
     private var quietSource: ActionSource? = null
@@ -245,8 +253,25 @@ class AssistantController(
             )
         }
         nextId = (restored.maxOfOrNull { it.id } ?: 0L) + 1
+        openRef = null
         _state.value = AssistantState(eventId = eventId, turns = restored, canUndo = eventId?.let { schedule.history(it).canUndo } == true)
         refreshLive()
+    }
+
+    /**
+     * API-037: the floating button opened the chat from [open] (an item, place or update detail, else the tab). An
+     * entity becomes the conversation's focus (first in `shown`) with the "Asking about" chip; a tab sets no focus.
+     */
+    fun opened(open: OpenContext) {
+        openRef = open.ref
+        _state.update { it.copy(openContext = open, asking = openRef) }
+        AppLog.debug(LogEvent.UI_ACTION, "Assistant opened from ${open.type.wire}", mapOf("name" to "assistant_open_${open.type.wire}"))
+    }
+
+    /** The chip's close button: drops the open focus (the memory falls back to what earlier turns showed). */
+    fun stopAsking() {
+        openRef = null
+        _state.update { it.copy(asking = null) }
     }
 
     fun clearConversation() {
@@ -268,7 +293,8 @@ class AssistantController(
         val answer = AnswerReport.answerText(turn.blocks, repository.bundle.value)
         if (answer.isBlank()) return
         _state.update { it.copy(reportedTurns = it.reportedTurns + turnId) }
-        scope.launch { repository.reportAnswer(answer, turn.input, reason, note) }
+        val open = _state.value.openContext
+        scope.launch { repository.reportAnswer(answer, turn.input, reason, note, open) }
     }
 
     /** Stores the chat (finished turns only). */
@@ -296,7 +322,8 @@ class AssistantController(
             units = host.units(),
             locale = Locale.getDefault(),
             schedule = hearts.schedule(eventId),
-            memory = plans.conversation(eventId).memory,
+            memory = plans.conversation(eventId).memory.copy(opened = openRef?.takeIf { it.exists(bundle) }).effective(),
+            open = _state.value.openContext,
         )
     }
 
@@ -440,7 +467,7 @@ class AssistantController(
                 "ms" to ms,
                 "blocks" to validated.size,
                 "fallback" to (modelTried && fallback),
-            ) + toolField + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
+            ) + toolField + openedField() + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
         )
         remember(ctx.bundle.event.id, input, AssistantTurn(validated))
     }
@@ -466,7 +493,7 @@ class AssistantController(
         AppLog.info(
             LogEvent.ASSISTANT_TURN, "Assistant turn (${if (source == TurnSource.MODEL) "model" else "rules"})",
             mapOf("path" to if (source == TurnSource.MODEL) "model" else "rules", "intent" to intent.name.lowercase(), "ms" to ms, "blocks" to 0, "fallback" to fallback) +
-                toolField + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
+                toolField + openedField() + (input?.let { Redact.textFields("query", it, AppLog.allowText) } ?: emptyMap()),
         )
         remember(ctx.bundle.event.id, input, AssistantTurn(listOf(AssistantBlock.Text(proposal.summary))))
     }
@@ -506,13 +533,24 @@ class AssistantController(
         persist()
     }
 
-    /** The model's conversation: the user's text and what the assistant answered (text only). */
+    /** `assistant.turn`'s `opened` (API-037): the type the chat was opened from, never the id. */
+    private fun openedField(): Map<String, Any?> = _state.value.openContext?.let { mapOf("opened" to it.type.wire) }.orEmpty()
+
+    /**
+     * The model's conversation: the user's text and what the assistant answered (text only). API-037: an answer that
+     * shows another entity ends the open focus (and its chip).
+     */
     private fun remember(eventId: Int, input: String?, turn: AssistantTurn) {
         val bundle = repository.bundle.value ?: return
         var conversation = plans.conversation(eventId)
         if (input != null) conversation = conversation.with(ConversationTurn(true, input))
-        conversation = conversation.with(ConversationTurn(false, AssistantFlow.replyText(turn, bundle))).remembering(turn)
-        plans.setConversation(eventId, conversation)
+        conversation = conversation.with(ConversationTurn(false, AssistantFlow.replyText(turn, bundle)))
+        val memory = conversation.memory.copy(opened = openRef).record(turn)
+        if (openRef != null && memory.opened == null) {
+            openRef = null
+            _state.update { it.copy(asking = null) }
+        }
+        plans.setConversation(eventId, conversation.copy(memory = memory.copy(opened = null)))
     }
 
     // ── Actions ─────────────────────────────────────────────────────────────

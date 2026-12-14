@@ -2,6 +2,8 @@
 
 package com.arcu.attnd.ui.screens
 
+import com.arcu.attnd.ui.components.TrackOpenDetail
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -128,6 +130,7 @@ fun LocationDetail(
         // The one renderer draws each section (ScreenComponentView's place-detail branches call the parts below).
         val detail = DetailHost(bundle, place = location, onScheduleItem = onScheduleItemClick)
         val subject = EntityRef(RefKind.LOCATION, location.id)
+        TrackOpenDetail(subject)
         DetailSections(sections, LayoutScreen.PLACE_DETAIL) { section ->
             // "See it work" / platform graph: the section's box in screenshot captures.
             Box(Modifier.testTag("location.${section.type}")) {

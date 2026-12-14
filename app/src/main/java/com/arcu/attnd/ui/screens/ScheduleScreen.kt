@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Place
@@ -227,6 +229,10 @@ fun ScheduleList(
                 )
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+                    // API-038: My schedule entirely empty (and not searching) → one heart hint row in its place.
+                    if (mine != null && !hasMine) {
+                        item(key = "mine-hint") { HeartHintRow() }
+                    }
                     if (mineRows.isNotEmpty() || changes.isNotEmpty()) {
                         item(key = "h-mine") { MyScheduleHeader(MyScheduleText.TITLE) }
                         items(changes, key = { "change-${it.itemId}" }) { change ->
@@ -389,6 +395,19 @@ private fun ScheduleRow(
                 }
             }
         }
+    }
+}
+
+/** API-038: "Tap the heart on any item or place…" with an outline heart in the accent colour. */
+@Composable
+private fun HeartHintRow() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(MyScheduleText.EMPTY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

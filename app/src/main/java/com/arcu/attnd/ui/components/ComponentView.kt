@@ -18,8 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -46,6 +45,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.arcu.attnd.domain.AboutText
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.arcu.attnd.domain.AboutSummary
+import com.arcu.attnd.domain.Event
+import com.arcu.attnd.ui.sections.InvolvedSection
 import com.arcu.attnd.domain.AssistantBlock
 import com.arcu.attnd.domain.Component
 import com.arcu.attnd.domain.EntityRef
@@ -77,6 +86,7 @@ import com.arcu.attnd.ui.sections.AmenitiesSection
 import com.arcu.attnd.ui.sections.FaqSection
 import com.arcu.attnd.ui.sections.HoursSection
 import com.arcu.attnd.ui.sections.LinksSection
+import com.arcu.attnd.domain.LinkTarget
 import com.arcu.attnd.ui.sections.MenuSection
 import com.arcu.attnd.ui.sections.PerformersSection
 import com.arcu.attnd.ui.sections.SectionCard
@@ -129,6 +139,8 @@ class ComponentHost(
     val onDismissUpdate: ((Int) -> Unit)? = null,
     /** Home's "3 saved places" row: the saved places list. */
     val onSavedPlaces: (() -> Unit)? = null,
+    /** The Home tab (not a chat answer): Home's `about` is collapsed to the summary first (API-035). */
+    val isHome: Boolean = false,
 )
 
 val LocalComponentHost = staticCompositionLocalOf { ComponentHost() }
@@ -236,11 +248,21 @@ fun ScreenComponentView(component: Component, modifier: Modifier = Modifier, det
         "about" -> when (screen) {
             LayoutScreen.ITEM_DETAIL -> item?.let { TextSection(title ?: "About", AboutText.merged(it.description, it.context?.about), padded) }
             LayoutScreen.PLACE_DETAIL -> place?.let { TextSection(title ?: "About", AboutText.merged(it.description, it.context?.about), padded) }
+            // API-035: Home's About is collapsed to the server's summary first; API-036: then Organizer & sponsors.
+            null -> if (host.isHome) {
+                HomeAboutCard(event, title, modifier)
+            } else {
+                TextSection(title ?: "About", AboutText.merged(event.description, context?.about), modifier)
+            }
             else -> TextSection(title ?: "About", AboutText.merged(event.description, context?.about), modifier)
         }
         "links" -> when (screen) {
-            LayoutScreen.ITEM_DETAIL -> item?.let { LinksSection(it.context?.links.orEmpty(), title = title, modifier = padded) }
-            LayoutScreen.PLACE_DETAIL -> place?.let { LinksSection(it.context?.links.orEmpty(), padded, website = it.website, title = title) }
+            LayoutScreen.ITEM_DETAIL -> item?.let {
+                LinksSection(it.context?.links.orEmpty(), title = title, modifier = padded, target = LinkTarget.SCHEDULE_ITEM, ownerId = it.id)
+            }
+            LayoutScreen.PLACE_DETAIL -> place?.let {
+                LinksSection(it.context?.links.orEmpty(), padded, website = it.website, title = title, target = LinkTarget.LOCATION, ownerId = it.id)
+            }
             else -> LinksSection(context?.links.orEmpty(), title = title, modifier = modifier)
         }
         "flyer" -> if (event.flyerUrl != null) {
@@ -279,9 +301,9 @@ fun ScreenComponentView(component: Component, modifier: Modifier = Modifier, det
             }
         }
         "performers" -> when (screen) {
-            LayoutScreen.ITEM_DETAIL -> item?.let { PerformersSection(it.context?.performers.orEmpty(), padded, title = title) }
+            LayoutScreen.ITEM_DETAIL -> item?.let { PerformersSection(it.context?.performers.orEmpty(), padded, title = title, itemId = it.id) }
             else -> bundle.scheduleItem(subject(RefKind.SCHEDULE))?.let { performersItem ->
-                PerformersSection(performersItem.context?.performers.orEmpty(), modifier, title = title, bioLines = 3)
+                PerformersSection(performersItem.context?.performers.orEmpty(), modifier, title = title, bioLines = 3, itemId = performersItem.id)
             }
         }
         "good_to_know" -> when (screen) {
@@ -429,6 +451,46 @@ private fun EventCountdown(bundle: EventBundle, title: String?, modifier: Modifi
     }
 }
 
+/** Whether Home's About card is expanded, per event and per launch (API-035; never stored). */
+private val aboutExpanded = mutableStateMapOf<Int, Boolean>()
+
+/**
+ * Home's About (API-035): collapsed, the server's summary (or, without one, the full text cut to 4 lines) with
+ * "Show more"; expanded, the full merged About text exactly, with "Show less"; no button when the summary is the
+ * full text. Then API-036's Organizer & sponsors.
+ */
+@Composable
+private fun HomeAboutCard(event: Event, title: String?, modifier: Modifier) {
+    val full = AboutText.merged(event.description, event.context?.about)
+    val involved = event.context?.involved.orEmpty()
+    if (full.isBlank() && involved.isEmpty()) return
+    val collapse = remember(full, event.aboutSummary) { AboutSummary.collapse(full, event.aboutSummary) }
+    val expanded = aboutExpanded[event.id] == true
+    var overflows by remember(full) { mutableStateOf(false) }
+    SectionCard(modifier.animateContentSize()) {
+        SectionTitle(title ?: "About")
+        if (full.isNotBlank()) {
+            Text(
+                if (expanded) full else collapse.collapsedText,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = if (expanded) Int.MAX_VALUE else collapse.collapsedLines ?: Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded && collapse.collapsedLines != null) overflows = it.hasVisualOverflow },
+            )
+            // Without a summary the button shows only when 4 lines cut the text.
+            val toggles = collapse.toggles && (collapse.collapsedLines == null || overflows || expanded)
+            if (toggles) {
+                TextButton(
+                    onClick = { aboutExpanded[event.id] = !expanded },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.semantics { if (!expanded) contentDescription = AboutSummary.SHOW_MORE_DESCRIPTION },
+                ) { Text(if (expanded) AboutSummary.SHOW_LESS else AboutSummary.SHOW_MORE) }
+            }
+        }
+        InvolvedSection(involved, inCard = false, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
 /** What Home's and the chat's My schedule say while it is empty (iOS `MyScheduleText.empty`). */
 const val MY_SCHEDULE_EMPTY = MyScheduleText.EMPTY
 
@@ -444,7 +506,7 @@ private fun MyScheduleUpNext(bundle: EventBundle, schedule: MySchedule?, now: In
         if (rows.isEmpty()) {
             SectionCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.EventAvailable, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(MY_SCHEDULE_EMPTY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -462,7 +524,7 @@ private fun MyScheduleUpNext(bundle: EventBundle, schedule: MySchedule?, now: In
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.FavoriteBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(MyScheduleText.savedPlaces(saved), style = MaterialTheme.typography.bodyMedium)
                 if (onSavedPlaces != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -499,7 +561,10 @@ private fun MyScheduleDay(bundle: EventBundle, schedule: MySchedule?, now: Insta
     SectionCard(modifier) {
         SectionTitle(title ?: "Your Day")
         if (rows.isEmpty()) {
-            Text(MY_SCHEDULE_EMPTY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(MY_SCHEDULE_EMPTY, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         rows.forEach { row ->
             val ref = EntityRef(if (row.entry.kind == ScheduleEntryKind.ITEM) RefKind.SCHEDULE else RefKind.LOCATION, row.entry.id)

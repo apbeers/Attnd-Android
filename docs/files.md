@@ -17,10 +17,12 @@ app/
     OpenIntents.kt                # Explicit intents to MainActivity with attnd-open:// data (Live Update, reminders)
     MainActivity.kt               # Single activity: intents (App Links, notification taps, debug screenshot extras), foreground refresh loop
     domain/                       # Pure Kotlin, unit tested — no Android imports
-      Models.kt                   #   Event (+ API-016 `websiteUrl`, API-018 `context`, API-023 `theme`), EventLocation (+ API-022/031 `imageCredit`, `imageAttributionUrl`), ScheduleItem, EventNotification, EventBundle (+ API-027 `liveActivity`), GeoPoint
+      Models.kt                   #   Event (+ API-016 `websiteUrl`, API-018 `context`, API-023 `theme`, API-035 `aboutSummary`), EventLocation (+ API-022/031 `imageCredit`, `imageAttributionUrl`), ScheduleItem, EventNotification, EventBundle (+ API-027 `liveActivity`), GeoPoint
       EventContext.kt             #   API-018 context models (API-030 `Performer.appleMusicUrl`, `AppleMusicLinks`), API-023 `EventTheme`, API-027 `LiveActivitySettings`
       DeviceIdentity.kt           #   Device id resolve: the app's copy, else Block Store's, else a new UUID
       WebLinks.kt                 #   `httpsUrl`: absolute https URLs only (API-016 `website_url`), `host`
+      Links.kt                    #   API-036 LinkKind, InvolvedRole / InvolvedParty, LinkTap (`link_tap` detail `<target>.<sha256 8>`), "Organizer & sponsors"
+      OpenContext.kt              #   API-037 what the chat was opened from (OpenContext → report `context`), OpenText (chip, `OPEN:` prompt line)
       Theme.kt                    #   API-023 theme → Material slots (ThemePalette: fallbacks, WCAG on-colours, soft wash, highlight), LiveTheme accent
       DisplayConfig.kt            #   Server-driven `display` object + client defaults
       EventTime.kt                #   ISO parsing and formatting in the EVENT's time zone

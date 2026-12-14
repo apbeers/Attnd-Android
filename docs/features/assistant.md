@@ -146,6 +146,16 @@ run as plain JSON text:
 - "add X to my calendar" answers "Attnd doesn't add things to your calendar." (+ Share my plan); `add_to_calendar` is
   in `ActionName.NEVER_AVAILABLE`. Schedule details have Share; no "Ask about this" (the pure `AssistantFlow.askAbout`
   stays, tested).
+- **What's open** (API-037, shared `assistant-open.md`): screens register the details on screen
+  (`TrackOpenDetail` / `OpenDetails` in `ScreenEnv.kt`: item and place details, the detail beside the list on unfolded
+  layouts, an open map pin card; Android has no update detail, so `update` never occurs); the Ask Attnd button
+  (`EventViewModel.openPlan`) passes `OpenContext.of(current, tab)` to `AssistantController.opened`. An entity becomes
+  `ConversationContext.opened` (not stored; `effective()` puts it first in `shown` and makes it the focus; an answer
+  showing another entity ends it); the chip "Asking about <name>" (close: "Stop asking about <name>") above the
+  composer; `AssistantRouter.openTurn` answers subject-less "when does it start" / "where is it" before every other
+  rule; the model prompt gets the `OPEN:` line after NOW (`OpenText.promptLine`, kept by the budget) and the item leads
+  ITEMS; `assistant.turn` logs `opened` (type); a report sends `context`. Tests: `ApiChangesDec14Test`,
+  `AssistantEvalTest.openedFromQuestionsRouter` (the `open.*` eval questions).
 - **Report this answer** (API-033, shared spec §14a): every finished answer turn with more than chips has a small
   flag button under it (and a long press on the turn) opening a menu with **Report this answer**, "Reported" once sent
   from this chat (`AssistantState.reportedTurns`, not stored). It opens `ReportAnswerSheet` (a Material 3 bottom sheet:

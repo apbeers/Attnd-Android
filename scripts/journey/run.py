@@ -199,16 +199,23 @@ class Participant:
         if node is None:  # swiped through from its top: an earlier look (or check) may have left it scrolled down
             self.phone.to_top(s)
             return self.screen()
-        self.phone.tap(node)
-        self.phone.type_text(query_for(text))
-        return self.screen()
+        query = query_for(text)
+        for _ in range(2):  # a tap while the app is busy (a bundle just applied) can miss the field: type it again
+            self.phone.tap(node)
+            self.phone.type_text(query)
+            s = self.screen()
+            typed = next((n for n in s.nodes if n.editable), None)
+            if typed is None or query.lower() in (typed.text or '').lower():
+                break
+            node = s.find(field, exact=True) or s.find(field) or typed
+        return s
 
     def shows(self, label, field, name, *, scrolls=LIST_SCROLLS):
         """The screen showing `name` in the tab's list (searched, else scrolled through until the list ends), or None."""
         s = self.search(label, field, name)
         swipes, still = 0, 0
         for _ in range(scrolls):
-            if s.find(name, exact=True) or s.has(name) or s.find(field) is not None:
+            if s.find(name, exact=True, rows=True) or s.has_row(name) or s.find(field) is not None:
                 break
             seen = s.texts()
             self.phone.scroll(s)
@@ -220,7 +227,7 @@ class Participant:
                     break
             else:
                 still = 0
-        found = bool(s.find(name, exact=True) or s.has(name))
+        found = bool(s.find(name, exact=True, rows=True) or s.has_row(name))
         self.last_look = f'{label}: {"found" if found else "not found"} after {swipes} swipes' + (
             ', at the list\'s end' if still >= 2 else '')
         return s if found else None
@@ -372,9 +379,11 @@ class Participant:
                 if s is None or not s.has(place['name']):  # Places didn't list it: look again (a Skip says why)
                     s = self.shows('Places', 'Search locations', place['name'])
                     assert s is not None, f'{place["name"]!r} isn\'t in Places'
-                self.phone.tap(s.find(place['name'], exact=True) or s.find(place['name']))
+                self.phone.tap(s.find(place['name'], exact=True, rows=True) or s.find(place['name'], rows=True))
                 s = self.screen()
-                assert s.has(place['name']), 'the place\'s detail did not open'
+                # The detail, not the list behind a search field that still holds the name.
+                assert s.has_row(place['name']) and not any(n.editable for n in s.nodes), \
+                    'the place\'s detail did not open'
                 if place.get('description'):
                     facts['description_shown'] = s.has(place['description'][:30])
             self.close_detail()  # after its screenshot: the Places tab opens on its list for the console's checks
@@ -394,7 +403,7 @@ class Participant:
                 if s is None or not s.has(item['name']):
                     s = self.shows('Schedule', 'Search schedule', item['name'])
                     assert s is not None, f'{item["name"]!r} isn\'t in Schedule'
-                self.phone.tap(s.find(item['name'], exact=True) or s.find(item['name']))
+                self.phone.tap(s.find(item['name'], exact=True, rows=True) or s.find(item['name'], rows=True))
                 s = self.screen()
                 heart = s.find(f'Add {item["name"]} to my schedule', desc_only=True) or s.find('to my schedule',
                                                                                              desc_only=True)
@@ -479,7 +488,7 @@ class Participant:
                 s = self.place_shown(place)
                 if not s:
                     return None
-                self.phone.tap(s.find(place, exact=True) or s.find(place))
+                self.phone.tap(s.find(place, exact=True, rows=True) or s.find(place, rows=True))
                 s = self.screen()
                 shown = s.has(words)
                 self.to_root(s)  # closed: the next look (and step) starts from the Places list
@@ -572,7 +581,7 @@ class Participant:
     def heart(self, name):
         s = self.item_row(name)
         assert s is not None, f'{name!r} isn\'t in Schedule'
-        self.phone.tap(s.find(name, exact=True) or s.find(name))
+        self.phone.tap(s.find(name, exact=True, rows=True) or s.find(name, rows=True))
         s = self.screen()
         if not s.find('In my schedule', desc_only=True):
             heart = s.find(f'Add {name} to my schedule', desc_only=True) or s.find('to my schedule', desc_only=True)

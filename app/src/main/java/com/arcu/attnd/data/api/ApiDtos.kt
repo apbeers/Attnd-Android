@@ -50,6 +50,8 @@ data class EventDto(
     val context: JsonElement? = null,
     /** API-023 `{light, dark}` × primary / secondary / tertiary, raw ([ContextMapper.theme]). */
     val theme: JsonElement? = null,
+    /** API-035 (`bundle/` only): the About text's short summary, or null. */
+    @SerialName("about_summary") val aboutSummary: String? = null,
 )
 
 @Serializable
