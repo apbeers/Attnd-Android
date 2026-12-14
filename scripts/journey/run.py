@@ -203,7 +203,7 @@ class Participant:
         self.phone.type_text(query_for(text))
         return self.screen()
 
-    def shows(self, label, field, name, *, scrolls=4):
+    def shows(self, label, field, name, *, scrolls=LIST_SCROLLS):
         """The screen showing `name` in the tab's list (searched, else scrolled through until the list ends), or None."""
         s = self.search(label, field, name)
         swipes, still = 0, 0

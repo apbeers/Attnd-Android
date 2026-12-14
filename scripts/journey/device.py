@@ -307,11 +307,11 @@ class Adb:
         time.sleep(3)
 
     def scroll(self, screen, up=False):
-        # Most of the list's height per swipe (a place card is about a third of the screen's): from just above the
-        # bottom bar to just under the title, slowly enough that the list moves by the drag, not a fling.
+        # Nearly half the screen per swipe, slowly (little fling): the screens before and after a swipe overlap by a
+        # third of the list's height, so no row and no card's title can pass between two looks.
         h = screen.height
-        y1, y2 = (int(h * 0.22), int(h * 0.78)) if up else (int(h * 0.78), int(h * 0.22))
-        self.sh('input', 'swipe', 540, y1, 540, y2, 500)
+        y1, y2 = (int(h * 0.28), int(h * 0.72)) if up else (int(h * 0.72), int(h * 0.28))
+        self.sh('input', 'swipe', 540, y1, 540, y2, 700)
         time.sleep(0.8)
 
     def applied_version(self):
