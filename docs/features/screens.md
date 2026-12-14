@@ -73,6 +73,15 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   map, `update_banner`; `status` draws nothing), reusing the assistant's cards through `LocalBlockActions`.
   `ComponentHost` (`LocalComponentHost`) adds My schedule, the dismissed urgent ids, the newest-update banner, the
   event info and the gear. `AssistantBlock.ComponentBlock` in a chat answer goes to the same `ScreenComponentView`.
+- **One `when` over section types** (shared screens §5, arch rule `one-renderer`, an error): the place and item
+  details, the event's info page and Options' event rows hand their sections to `ScreenComponentView` too, as
+  `ComponentCatalogue.component(section, subject, screen)`: `Component.screen` names the screen when it draws a type
+  its own way (null = Home's style) and `DetailHost` carries the bundle, the item or place and the taps. Where a type
+  looks different there (the detail's 16 dp padded sections, the item / place header, `place_link`, `walk_map`,
+  `directions`, `at_this_location`, the item countdown, the info page's FAQ and amenities without a cap, Options'
+  website and "About this event" rows), the renderer's branch says so and calls that screen's part (`ItemHeader`,
+  `PlaceHeader`, `PlaceLink`, `ItemCountdown`, `PlaceWalkCard`, `DirectionsButton`, `NowNextLine`,
+  `AtThisLocation`, kept in the screen files). Test `ComponentTest.detailScreensHandTheirSectionsToTheOneRenderer`.
 - **Home** (`HomeScreen.kt`): the `home` sections, no top app bar; taps open the item on its tab. Two columns on an
   expanded window and the tabletop glance: [`foldables.md`](foldables.md). Home's urgent card (`UrgentCard`,
   `HomeUrgent.pick`): swiped sideways or TalkBack's Dismiss, dismissed everywhere with an **Undo** snackbar
@@ -115,6 +124,12 @@ them. Two panes and postures: [`foldables.md`](foldables.md).
   `parseHexColor` accepts `#RRGGBB` or `#AARRGGBB`) and builds `layout` (`TabLayout.resolve`) and `legacyLayout`
   (the tab screens' store screenshots, without Home); `tabLayout(screenshotMode)` picks one. `tabs` are the organizer tabs shown (Home left out).
   Tests `DisplayConfigTest`, `TabLayoutTest`.
+- `hasMap` (API-034): `display.map` when sent, else `DisplayConfig.hasMap` (any place with a valid coordinate; `0,0`
+  is unknown); tests in `ApiMapperTest`. False = a schedule-only event: no Map tab even when listed (none left but
+  Home → Schedule and Updates, the server's fallback), so no map pane on foldables either; no `pins` layout fact; the
+  schedule detail leaves out the place line
+  for an item without a place when the event has no places (no "General"), Options has no Location row, no position is
+  tracked ([`glance.md`](glance.md)).
 - `TabLayout` / `EventTab` (`domain/TabLayout.kt`, iOS 1:1): icons Home `Home`, Map `Map`, Places `List`, Schedule
   `CalendarMonth`, Flyer `Description`, Updates `Notifications`; `withHome`, `optionsTab`, `title`, `usageName`;
   `MapNavigation` for the Map tab's stack.

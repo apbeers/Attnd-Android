@@ -20,11 +20,14 @@ class LiveUpdatesTest {
     }
 
     @Test
-    fun pollInterval_fifteenSecondsAfterAFailedRefresh() {
-        // iOS LiveRefreshPolicy: 15 s while the last refresh failed, with or without push.
-        assertEquals(15_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, lastRefreshFailed = true))
-        assertEquals(15_000L, LiveUpdates.pollIntervalMs(hasPushToken = false, lastRefreshFailed = true))
-        assertEquals(5 * 60_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, lastRefreshFailed = false))
+    fun pollInterval_backsOffFromFifteenSecondsAfterFailedRefreshes() {
+        // iOS LiveRefreshPolicy: 15 s after the first failure, with or without push, then doubling to 5 min.
+        assertEquals(15_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, failures = 1))
+        assertEquals(15_000L, LiveUpdates.pollIntervalMs(hasPushToken = false, failures = 1))
+        assertEquals(30_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, failures = 2))
+        assertEquals(5 * 60_000L, LiveUpdates.pollIntervalMs(hasPushToken = false, failures = 9))
+        assertEquals(5 * 60_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, failures = 0))
+        assertEquals(12_000L, LiveUpdates.pollIntervalMs(hasPushToken = true, failures = 1, jitterUnit = 0.0))
     }
 
     @Test

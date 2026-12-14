@@ -22,6 +22,7 @@ code (`../Attnd-iOS`) and its docs are the reference.
 
 ## Working here
 
+- **Keep the main chat free**: do the owner's requests in background sub-agents (builds, tests, CI and deploy waits, releases included); the main session plans, launches, answers and reports, and never sits waiting on a pipeline.
 - `main` = production (default branch), `develop` = dev / Play internal testing. While there are no real users,
   commit and push straight to `develop` (no feature branches or PRs); merge `develop` → `main` to release.
 - **API changes start in attnd-web**: don't build against API behaviour that isn't in `API_V2.md`. A feature that
@@ -31,11 +32,14 @@ code (`../Attnd-iOS`) and its docs are the reference.
   type must not fail the bundle (`data/api/`).
 - **A change to a shared rule** goes into attnd-web's `docs/shared/` doc too, with the same unit-test cases on both
   apps; Android-only differences go in this repo's doc.
-- CI runs only when started by hand and only when the owner asks for an Android build
+- CI runs on every push to `develop` and uploads to Play internal testing (like iOS → TestFlight), so batch commits
+  and push when a change is ready to try; `main` runs only by hand, and a production release needs the owner's OK
   ([`docs/ci-and-store.md`](docs/ci-and-store.md)).
 
 ## Rules for code here
 
+- **Before committing**, run `python3 scripts/arch/check.py --changed origin/develop` and fix the warnings in files you
+  touched (rules in `docs/arch.toml`; `../Attnd-Web/docs/system/architecture-checks.md` → App rules).
 - **No third-party libraries**: Kotlin stdlib and kotlinx, AndroidX / Jetpack, and the Google first-party SDKs the app
   genuinely needs (no Retrofit, OkHttp, Gson, Coil…). Versions in `gradle/libs.versions.toml`
   ([`docs/stack.md`](docs/stack.md)).

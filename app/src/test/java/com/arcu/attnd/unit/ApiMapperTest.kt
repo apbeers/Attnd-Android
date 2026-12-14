@@ -106,8 +106,9 @@ class ApiMapperTest {
         assertNull(bundle.schedule.single().startTime)
 
         val display = bundle.display
-        assertEquals(listOf(Tab.MAP, Tab.LOCATIONS, Tab.SCHEDULE, Tab.NOTIFICATIONS), display.tabs)
-        assertEquals(Tab.MAP, display.defaultTab)
+        // API-034: no display.map and no place with a coordinate → no map, so the default tabs without Map.
+        assertEquals(listOf(Tab.LOCATIONS, Tab.SCHEDULE, Tab.NOTIFICATIONS), display.tabs)
+        assertEquals(Tab.LOCATIONS, display.defaultTab)
         assertEquals(LocationsStyle.LIST, display.locationsStyle)
         assertEquals(ScheduleStyle.BY_DAY, display.scheduleStyle)
         assertFalse(display.mapClustering)
@@ -261,11 +262,39 @@ class ApiMapperTest {
         // API-024: `layout` and a `home` tab only come with X-Attnd-Sections; they must never break decoding.
         // A listed `home` goes into the navigation (Home is first and the default anyway).
         val bundle = ApiMapper.parseBundle(
-            """{"event":{"id":1},"layout":{"home":[{"type":"header"}],"future":7},"display":{"tabs":["home","map","schedule"],"default_tab":"home"}}""",
+            """{"event":{"id":1},"layout":{"home":[{"type":"header"}],"future":7},"display":{"map":true,"tabs":["home","map","schedule"],"default_tab":"home"}}""",
         )!!
         assertEquals(listOf(Tab.MAP, Tab.SCHEDULE), bundle.display.tabs)
         assertEquals(Tab.MAP, bundle.display.defaultTab)
         assertEquals(listOf(EventTab.HOME, EventTab.MAP, EventTab.SCHEDULE), bundle.display.layout.tabs)
         assertNotNull(ApiMapper.parseBundle("""{"event":{"id":1},"layout":"nonsense","live_activity":[1]}"""))
+    }
+
+    /** API-034: `display.map` decodes leniently; missing, it is true when any place has a valid coordinate. */
+    @Test
+    fun displayMap_decodesWithAndWithoutTheKey() {
+        // Missing, a place with a coordinate: a map (FULL's Taco Truck).
+        assertTrue(ApiMapper.parseBundle(SampleBundles.FULL)!!.display.hasMap)
+        // Missing, no display and no places: no map.
+        assertFalse(ApiMapper.parseBundle(SampleBundles.MINIMAL)!!.display.hasMap)
+        // Missing, only null and 0,0 coordinates: no map.
+        val unknownOnly = """{"event": {"id": 1}, "display": {"tabs": ["schedule"]},
+            "locations": [{"id": 1, "latitude": 0.0, "longitude": 0.0}, {"id": 2, "latitude": null, "longitude": null}]}"""
+        assertFalse(ApiMapper.parseBundle(unknownOnly)!!.display.hasMap)
+        // Sent: wins over the places.
+        assertFalse(ApiMapper.parseBundle(SampleBundles.FULL.replace("\"secondary_pane\": \"now_next\",", "\"secondary_pane\": \"now_next\", \"map\": false,"))!!.display.hasMap)
+        val mapOn = """{"event": {"id": 1}, "display": {"map": true}, "locations": []}"""
+        assertTrue(ApiMapper.parseBundle(mapOn)!!.display.hasMap)
+        // No map: no Map tab even when listed; nothing else listed → Schedule and Updates.
+        val listedMap = """{"event": {"id": 1}, "display": {"map": false, "tabs": ["map", "schedule"], "default_tab": "map"}}"""
+        assertEquals(listOf(Tab.SCHEDULE), ApiMapper.parseBundle(listedMap)!!.display.tabs)
+        assertEquals(EventTab.HOME, ApiMapper.parseBundle(listedMap)!!.display.layout.defaultTab)
+        val onlyMap = """{"event": {"id": 1}, "display": {"map": false, "tabs": ["map"]}}"""
+        assertEquals(listOf(Tab.SCHEDULE, Tab.NOTIFICATIONS), ApiMapper.parseBundle(onlyMap)!!.display.tabs)
+        assertEquals(listOf(Tab.LOCATIONS, Tab.SCHEDULE, Tab.NOTIFICATIONS), ApiMapper.parseBundle(SampleBundles.MINIMAL)!!.display.tabs)
+        assertTrue(Tab.MAP in ApiMapper.parseBundle(SampleBundles.FULL)!!.display.tabs)
+        // A wrong type doesn't fail the bundle.
+        val wrongType = """{"event": {"id": 1}, "display": {"map": "yes"}, "locations": [{"id": 1, "latitude": 32.7, "longitude": -97.3}]}"""
+        assertNotNull(ApiMapper.parseBundle(wrongType))
     }
 }

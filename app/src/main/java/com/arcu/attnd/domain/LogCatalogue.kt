@@ -17,6 +17,7 @@ enum class LogEvent(
     ASSISTANT_MODEL_DOWNLOAD("assistant.model.download", LogCategory.ASSISTANT, LogLevel.INFO, listOf("state"), setOf("state", "pct")),
     ASSISTANT_MODEL_STATUS("assistant.model.status", LogCategory.ASSISTANT, LogLevel.INFO, listOf("status"), setOf("status", "reason")),
     ASSISTANT_PROMPT_TRIMMED("assistant.prompt_trimmed", LogCategory.ASSISTANT, LogLevel.DEBUG, listOf("dropped"), setOf("dropped", "tokens", "budget")),
+    ASSISTANT_REPORT("assistant.report", LogCategory.ASSISTANT, LogLevel.INFO, listOf("result"), setOf("result", "reason", "answer_len")),
     ASSISTANT_REQUEST("assistant.request", LogCategory.ASSISTANT, LogLevel.INFO, listOf("kind", "name", "ms", "ok"), setOf("kind", "name", "ms", "ok", "results", "query_len")),
     ASSISTANT_TURN("assistant.turn", LogCategory.ASSISTANT, LogLevel.INFO, listOf("path", "intent", "ms", "blocks"), setOf("path", "intent", "ms", "blocks", "query_len", "fallback", "tool_calls")),
     AUTH_ATTEST_FAILED("auth.attest.failed", LogCategory.AUTH, LogLevel.WARNING, listOf("kind", "error"), setOf("kind", "error", "domain", "code", "status", "retry_after_s")),
@@ -35,6 +36,7 @@ enum class LogEvent(
     LIFECYCLE_BACKGROUND("lifecycle.background", LogCategory.LIFECYCLE, LogLevel.INFO, listOf(), setOf("fg_s")),
     LIFECYCLE_CRASH("lifecycle.crash", LogCategory.LIFECYCLE, LogLevel.FAULT, listOf("kind"), setOf("kind", "report_id", "reason")),
     LIFECYCLE_DEEP_LINK("lifecycle.deep_link", LogCategory.LIFECYCLE, LogLevel.INFO, listOf("kind"), setOf("kind", "target")),
+    LIFECYCLE_JOURNEY_MARK("lifecycle.journey_mark", LogCategory.LIFECYCLE, LogLevel.INFO, listOf("step", "status"), setOf("step", "status", "http", "error")),
     LIFECYCLE_EVENT_JOINED("lifecycle.event.joined", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("event_id"), setOf("event_id", "via")),
     LIFECYCLE_EVENT_LEFT("lifecycle.event.left", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("event_id"), setOf("event_id", "reason")),
     LIFECYCLE_EXIT_REASON("lifecycle.exit_reason", LogCategory.LIFECYCLE, LogLevel.NOTICE, listOf("reason"), setOf("reason", "status", "importance")),
@@ -134,6 +136,7 @@ enum class LogEvent(
     UI_BANNER("ui.banner", LogCategory.UI, LogLevel.DEBUG, listOf("kind", "shown"), setOf("kind", "shown")),
     UI_ERROR_SHOWN("ui.error.shown", LogCategory.UI, LogLevel.WARNING, listOf("kind"), setOf("kind", "status")),
     UI_HANG("ui.hang", LogCategory.UI, LogLevel.WARNING, listOf("ms"), setOf("ms")),
+    UI_LAYOUT_LOOP("ui.layout_loop", LogCategory.UI, LogLevel.WARNING, listOf("view", "changes"), setOf("view", "changes")),
     UI_SCREEN("ui.screen", LogCategory.UI, LogLevel.DEBUG, listOf("name"), setOf("name", "id"));
 
     companion object {

@@ -32,9 +32,17 @@ data class Component(
     val show: List<String> = emptyList(),
     val conditions: List<String> = emptyList(),
     val block: AssistantBlock? = null,
+    /**
+     * The screen whose layout placed it, when that screen draws the type its own way (the item / place detail, the
+     * event's info page, Options' event rows); null = Home's style (Home, the catalogue 2 screens and chat answers).
+     */
+    val screen: LayoutScreen? = null,
 ) {
     /** The subject of a detail-style component (a place's menu, an item's performers). */
     val subject: EntityRef? get() = ids.firstOrNull()
+
+    /** A part the layout shows (an item or place header's time, tags…). */
+    fun shows(part: String): Boolean = part in show
 }
 
 /** What one component type is allowed to do. */
@@ -178,9 +186,15 @@ object ComponentCatalogue {
 
     // Inputs
 
-    /** A layout section as a component; `subject` = the detail screen's item or place. */
-    fun component(section: LayoutSection, subject: EntityRef? = null): Component =
-        Component(canonical(section.type), listOfNotNull(subject), section.title, section.limit, section.show, section.conditions)
+    /**
+     * A layout section as a component; `subject` = the detail screen's item or place, `screen` = the screen drawing it
+     * when that isn't Home's style (see [Component.screen]).
+     */
+    fun component(section: LayoutSection, subject: EntityRef? = null, screen: LayoutScreen? = null): Component =
+        Component(
+            canonical(section.type), listOfNotNull(subject), section.title, section.limit, section.show, section.conditions,
+            screen = screen.takeUnless { it == LayoutScreen.HOME },
+        )
 
     /** A chat block as a component (a component block is its component). */
     fun component(block: AssistantBlock): Component {

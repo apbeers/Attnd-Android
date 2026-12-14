@@ -71,19 +71,20 @@ private enum class TourCard { INTRO, WELCOME, LOCATION, NOTIFICATIONS, LOCK_SCRE
 
 /**
  * The cards in order (iOS `OnboardingView.cards`): the organizer's (API-027 `onboarding`: which cards, their order,
- * the welcome card; [OnboardingLayout]), else the built-in ones. The plan card needs the planner either way; a
- * layout with no card left shows the intro alone.
+ * the welcome card; [OnboardingLayout]), else the built-in ones. The plan card needs the planner either way, the
+ * location card a map (API-034: a schedule-only event asks for no location); a layout with no card left shows the
+ * intro alone.
  */
-private fun tourCards(layout: OnboardingLayout?, planAvailable: Boolean): List<TourCard> {
+private fun tourCards(layout: OnboardingLayout?, planAvailable: Boolean, hasMap: Boolean): List<TourCard> {
     if (layout == null) {
         return listOf(TourCard.INTRO, TourCard.LOCATION, TourCard.NOTIFICATIONS, TourCard.PLAN)
-            .filter { it != TourCard.PLAN || planAvailable }
+            .filter { (it != TourCard.PLAN || planAvailable) && (it != TourCard.LOCATION || hasMap) }
     }
     val mapped = layout.cards.mapNotNull { card ->
         when (card) {
             OnboardingLayout.Card.INTRO -> TourCard.INTRO
             OnboardingLayout.Card.WELCOME -> TourCard.WELCOME
-            OnboardingLayout.Card.LOCATION -> TourCard.LOCATION
+            OnboardingLayout.Card.LOCATION -> TourCard.LOCATION.takeIf { hasMap }
             OnboardingLayout.Card.NOTIFICATIONS -> TourCard.NOTIFICATIONS
             OnboardingLayout.Card.LOCK_SCREEN -> TourCard.LOCK_SCREEN
             OnboardingLayout.Card.PLAN -> TourCard.PLAN.takeIf { planAvailable }
@@ -114,7 +115,8 @@ fun OnboardingScreen(
     val context = LocalContext.current
     val layoutSections = rememberLayoutSections(LayoutScreen.ONBOARDING, bundle)
     val layout = remember(layoutSections) { OnboardingLayout.of(layoutSections) }
-    val cards = remember(layout, planner.available) { tourCards(layout, planner.available) }
+    val hasMap = bundle.display.hasMap
+    val cards = remember(layout, planner.available, hasMap) { tourCards(layout, planner.available, hasMap) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     val card = cards[index.coerceIn(0, cards.lastIndex)]
     val isLast = index >= cards.lastIndex
@@ -199,8 +201,8 @@ fun OnboardingScreen(
                         }
                     }
                     TourCard.INTRO -> {
-                        Title(Icons.Filled.Map, "Welcome to ${bundle.event.name}")
-                        Feature(Icons.Filled.Map, "The map shows every place, what's on there now and how far it is.")
+                        Title(if (hasMap) Icons.Filled.Map else Icons.Filled.CalendarMonth, "Welcome to ${bundle.event.name}")
+                        if (hasMap) Feature(Icons.Filled.Map, "The map shows every place, what's on there now and how far it is.")
                         Feature(Icons.Filled.CalendarMonth, "The schedule counts down to what's next. Tap ♥ to add what you don't want to miss to your schedule.")
                         Feature(Icons.Filled.Notifications, "Updates from the organizers arrive live, even offline later.")
                         Feature(Icons.Filled.Search, "The search button finds anything at the event.")
@@ -216,7 +218,10 @@ fun OnboardingScreen(
                     }
                     TourCard.PLAN -> {
                         Title(Icons.Filled.AutoAwesome, "Plan your day")
-                        Body("Tell Attnd what you're into and your phone builds a plan from the schedule, with walking times. Nothing leaves your phone.")
+                        Body(
+                            "Tell Attnd what you're into and your phone builds a plan from the schedule" +
+                                (if (hasMap) ", with walking times" else "") + ". Nothing leaves your phone.",
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                             planner.examples.forEach { example ->
                                 SuggestionChip(onClick = { onExample(example) }, label = { Text(example.text) })

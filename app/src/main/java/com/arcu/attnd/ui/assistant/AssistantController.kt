@@ -9,6 +9,7 @@ import com.arcu.attnd.domain.ActionContext
 import com.arcu.attnd.domain.ActionDispatcher
 import com.arcu.attnd.domain.ActionExecutor
 import com.arcu.attnd.domain.ActionName
+import com.arcu.attnd.domain.AnswerReport
 import com.arcu.attnd.domain.ActionOutcome
 import com.arcu.attnd.domain.ActionRegistry
 import com.arcu.attnd.domain.ActionResultType
@@ -163,6 +164,8 @@ data class AssistantState(
     val undoOffer: UndoOffer? = null,
     /** The Ask Attnd button's peek ("Next: Juniper Lane · 11:00 AM · Main Stage", [LiveAssist.peek]); null without a plan. */
     val peek: String? = null,
+    /** API-033: turns reported from this chat (their menu says "Reported"); not stored. */
+    val reportedTurns: Set<Long> = emptySet(),
 ) {
     /** The follow-up chips above the composer: the last turn's chips. */
     val followUps: List<Chip> get() = turns.lastOrNull()?.takeIf { !it.streaming }?.blocks?.lastOrNull { it is AssistantBlock.Chips }
@@ -253,6 +256,19 @@ class AssistantController(
         plans.setConversation(eventId, AssistantConversation())
         _state.update { it.copy(turns = emptyList(), busy = null, stage = null, proposal = null, proposalNote = null, undoOffer = null) }
         AppLog.debug(LogEvent.UI_ACTION, "Assistant conversation cleared", mapOf("name" to "assistant_clear"))
+    }
+
+    /**
+     * API-033 "Report this answer": the turn's visible text, the message it answered, the reason and note, posted in
+     * the background ([EventRepository.reportAnswer]: one retry, nothing kept, `assistant.report` logged). The turn
+     * stays in the chat and is marked reported; the screen thanks the person whatever the result.
+     */
+    fun report(turnId: Long, reason: AnswerReport.Reason?, note: String) {
+        val turn = _state.value.turns.firstOrNull { it.id == turnId } ?: return
+        val answer = AnswerReport.answerText(turn.blocks, repository.bundle.value)
+        if (answer.isBlank()) return
+        _state.update { it.copy(reportedTurns = it.reportedTurns + turnId) }
+        scope.launch { repository.reportAnswer(answer, turn.input, reason, note) }
     }
 
     /** Stores the chat (finished turns only). */

@@ -235,6 +235,36 @@ class ImageDiskCache(
         }
     }
 
+    companion object {
+        /**
+         * [ImageLoader]'s memory-only download (no disk cache, a live Google place photo, a file too large to store):
+         * the whole body, or null (logged). The one other place images are fetched, next to [download].
+         */
+        suspend fun downloadBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+            if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
+            val connection = try {
+                URI(url).toURL().openConnection() as HttpURLConnection
+            } catch (e: Exception) {
+                AppLog.caught(e, LogCategory.NET, "image_url", LogLevel.WARNING)
+                return@withContext null
+            }
+            try {
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.instanceFollowRedirects = true
+                if (connection.responseCode !in 200..299) return@withContext null
+                connection.inputStream.use { it.readBytes() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.warning(LogEvent.NET_IMAGE_FAILED, "Image load failed (${AppLog.errorKind(e)})", mapOf("error" to AppLog.errorKind(e), "domain" to e.javaClass.simpleName))
+                null
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
     /** Copies up to [limit] bytes; returns the count, or -1 when the stream is longer than [limit]. */
     private fun copyAtMost(input: InputStream, output: OutputStream, limit: Long): Long {
         val buffer = ByteArray(64 * 1024)

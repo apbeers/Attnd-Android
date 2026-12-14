@@ -191,7 +191,7 @@ private fun SearchInput(query: String, onQueryChange: (String) -> Unit, focus: B
         if (!focus) return@LaunchedEffect
         // The sheet animates in first; focusing too early drops the keyboard request.
         delay(150)
-        runCatching { focusRequester.requestFocus() }
+        val _ = runCatching { focusRequester.requestFocus() }
     }
     OutlinedTextField(
         value = query,

@@ -137,6 +137,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
+import androidx.compose.ui.platform.testTag
 
 private const val STREET_ZOOM = 16f
 
@@ -395,7 +396,9 @@ fun EventMap(
     val onLabelColor = MaterialTheme.colorScheme.onSurface
     val routeColor = MaterialTheme.colorScheme.primary
 
-    Box(modifier.fillMaxSize()) {
+    // The map's own box carries the tag: GoogleMap is a platform view, whose modifier's test tag uiautomator doesn't see.
+    // graph: reads locations[].latitude, locations[].longitude, locations[].name, schedule[].location_id, schedule[].start_time
+    Box(modifier.fillMaxSize().testTag("map.map")) {
         if (LocalInspectionMode.current) {
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
@@ -645,7 +648,9 @@ private fun SelectedLocationCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    ElevatedCard(modifier) {
+    // graph: reads locations[].name, locations[].category, locations[].image_url
+    // graph: navigates location
+    ElevatedCard(modifier.testTag("map.card")) {
         Column(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

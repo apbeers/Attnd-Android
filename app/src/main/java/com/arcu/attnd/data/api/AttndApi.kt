@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -133,6 +135,10 @@ class AttndApi(
     suspend fun registerDevice(request: DeviceRequest): StatusResponseDto =
         post("devices/", ApiJson.encodeToString(DeviceRequest.serializer(), request))
 
+    /** API-033: "Report this answer" for an Ask Attnd answer of [eventId]. */
+    suspend fun reportAnswer(eventId: Int, request: AnswerReportRequest): StatusResponseDto =
+        post("events/$eventId/assistant/reports/", ApiJson.encodeToString(AnswerReportRequest.serializer(), request))
+
     /** API-005: anonymous usage counts for [eventId]. Never carries a device id. */
     suspend fun sendUsage(eventId: Int, request: UsageRequest): UsageResponseDto =
         decode(
@@ -152,6 +158,26 @@ class AttndApi(
         if (first.code != 401) return first
         val fresh = tokens.reauthenticate() ?: return first
         return exchange("POST", url, headers(fresh) + extra, quiet = true, attempt = 2, call = send)
+    }
+
+    /**
+     * An attended customer-journey run's mark (attnd-web docs/system/journey.md → Attended runs): `POST
+     * /journey/api/attend/<token>/marks/` on the same server, outside the API (no bearer token: the attend token is
+     * the credential). Returns the HTTP status, 0 when nothing came back. Dev and debug builds only (`AppGraph.journeyMark`).
+     */
+    suspend fun postJourneyMark(attendToken: String, step: String, detail: Map<String, String>): Int {
+        val url = baseUrl.substringBefore("/api/") + "/journey/api/attend/${encode(attendToken)}/marks/"
+        val body = buildJsonObject {
+            put("step", step)
+            put("status", "done")
+            put("detail", buildJsonObject { detail.forEach { (k, v) -> put(k, v) } })
+        }.toString()
+        return try {
+            http.execute("POST", url, mapOf("Content-Type" to "application/json"), body).code
+        } catch (e: IOException) {
+            AppLog.caught(e, LogCategory.NET, "journey_mark", LogLevel.NOTICE)
+            0
+        }
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
@@ -280,7 +306,9 @@ class AttndApi(
         if (!response.isSuccessful) throw errorOf(response)
         val body = response.body ?: throw IOException("Empty response body")
         return try {
-            ApiJson.decodeFromString(serializer, body)
+            val result = LenientJson.decode(ApiJson, serializer, body)
+            result.error?.let { AppLog.caught(it, LogCategory.NET, "decode.lenient", LogLevel.WARNING) }
+            result.value
         } catch (e: IllegalArgumentException) {
             throw IOException("Malformed response: ${e.message}", e)
         }

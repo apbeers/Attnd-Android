@@ -11,6 +11,7 @@ import com.arcu.attnd.domain.EventStatus
 import com.arcu.attnd.domain.EventTime
 import com.arcu.attnd.domain.GeoPoint
 import com.arcu.attnd.domain.LogCategory
+import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.NearbyEvent
 import com.arcu.attnd.domain.NotificationPriority
 import com.arcu.attnd.domain.ScheduleItem
@@ -24,10 +25,15 @@ import com.arcu.attnd.domain.WebLinks
  */
 object ApiMapper {
 
-    /** Decodes a bundle response body. Returns null when it is not valid JSON or has no event. */
+    /**
+     * Decodes a bundle response body (or the stored copy). A value of the wrong type is dropped, never the bundle
+     * ([LenientJson]). Returns null when it is not valid JSON or has no event.
+     */
     fun parseBundle(json: String): EventBundle? {
         val dto: BundleDto? = try {
-            ApiJson.decodeFromString(BundleDto.serializer(), json)
+            val result = LenientJson.decode(ApiJson, BundleDto.serializer(), json)
+            result.error?.let { AppLog.caught(it, LogCategory.NET, "parse_bundle.lenient", LogLevel.WARNING) }
+            result.value
         } catch (e: IllegalArgumentException) {
             // SerializationException is an IllegalArgumentException.
             AppLog.caught(e, LogCategory.NET, "parse_bundle")
@@ -39,14 +45,15 @@ object ApiMapper {
     fun bundle(dto: BundleDto): EventBundle? {
         val event = event(dto.event) ?: return null
         val categories = dto.categories.orEmpty().filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val locations = dto.locations.orEmpty().mapNotNull { location(it) }
         return EventBundle(
             schemaVersion = dto.schemaVersion ?: 2,
             contentVersion = dto.contentVersion ?: event.contentVersion,
             updatedAt = EventTime.parse(dto.updatedAt),
             event = event,
-            display = display(dto.display, event),
+            display = display(dto.display, event, locations),
             categories = categories,
-            locations = dto.locations.orEmpty().mapNotNull { location(it) },
+            locations = locations,
             schedule = dto.schedule.orEmpty().mapNotNull { scheduleItem(it) },
             notifications = dto.notifications.orEmpty().mapNotNull { notification(it) },
             liveActivity = ContextMapper.liveActivity(dto.liveActivity),
@@ -87,9 +94,10 @@ object ApiMapper {
         )
     }
 
-    fun display(dto: DisplayDto?, event: Event): DisplayConfig {
+    fun display(dto: DisplayDto?, event: Event, locations: List<EventLocation> = emptyList()): DisplayConfig {
         val hasFlyer = event.flyerUrl != null
-        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl)
+        val hasMap = DisplayConfig.hasMap(dto?.map, locations)
+        if (dto == null) return DisplayConfig.defaults(hasFlyer, event.accentColor, event.logoUrl, hasMap)
         return DisplayConfig.resolve(
             rawTabs = dto.tabs,
             rawDefaultTab = dto.defaultTab,
@@ -104,6 +112,7 @@ object ApiMapper {
             accentColor = dto.accentColor ?: event.accentColor,
             logoUrl = dto.logoUrl ?: event.logoUrl,
             hasFlyer = hasFlyer,
+            hasMap = hasMap,
         )
     }
 

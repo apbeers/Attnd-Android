@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -53,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -190,6 +192,8 @@ fun LocationsList(
                 onSelect = { category = it },
                 hearted = heartedOnly,
                 onHeartedChange = if (showHeartedChip) ({ value: Boolean -> heartedOnly = value }) else null,
+                // graph: reads categories, locations[].category
+                modifier = Modifier.testTag("locations.categories"),
             )
         }
         RefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
@@ -209,14 +213,20 @@ fun LocationsList(
                         if (featured.isNotEmpty()) {
                             item(key = "h-featured") { SectionHeader(tabLayout?.featuredTitle ?: "Featured") }
                             items(featured, key = { "featured-${it.id}" }) { location ->
-                                LocationRow(bundle, location, display.showLocationImages, location.id == selectedId, now, { open(location.id) }, { longPress(location.id) }, onScheduleItemClick)
+                                Box(Modifier.testTag("locations.row")) {
+                                    LocationRow(bundle, location, display.showLocationImages, location.id == selectedId, now, { open(location.id) }, { longPress(location.id) }, onScheduleItemClick)
+                                }
                                 HorizontalDivider()
                             }
                         }
                     }
                     when (style) {
                         LocationsStyle.CARDS -> items(filtered, key = { it.id }) { location ->
-                            LocationCard(bundle, location, display.showLocationImages, location.id == selectedId, now, open, longPress, onScheduleItemClick)
+                            // graph: reads locations[].name, locations[].category, locations[].image_url, schedule[].location_id
+                            // graph: navigates location
+                            Box(Modifier.testTag("locations.row")) {
+                                LocationCard(bundle, location, display.showLocationImages, location.id == selectedId, now, open, longPress, onScheduleItemClick)
+                            }
                         }
                         LocationsStyle.LIST -> locationRows(bundle, filtered, display.showLocationImages, selectedId, now, open, longPress, onScheduleItemClick)
                         LocationsStyle.GROUPED -> LocationGrouping.byCategory(filtered, bundle.categories).forEach { section ->
@@ -241,7 +251,11 @@ private fun LazyListScope.locationRows(
     onItem: ((Int) -> Unit)?,
 ) {
     items(locations, key = { it.id }) { location ->
-        LocationRow(bundle, location, showImages, location.id == selectedId, now, { onClick(location.id) }, { onLongClick(location.id) }, onItem)
+        // graph: reads locations[].name, locations[].category, locations[].image_url, schedule[].location_id
+        // graph: navigates location
+        Box(Modifier.testTag("locations.row")) {
+            LocationRow(bundle, location, showImages, location.id == selectedId, now, { onClick(location.id) }, { onLongClick(location.id) }, onItem)
+        }
         HorizontalDivider()
     }
 }

@@ -164,4 +164,14 @@ class NavigationControllerTest {
         nav.resetForJoin(alreadyIn = false)
         assertEquals(EventTab.HOME, ui().selectedEventTab)
     }
+
+    @Test
+    fun openMap_withoutMapTab_opensThePlaceDetail() {
+        val (nav, ui) = controller(listOf(Tab.LOCATIONS, Tab.SCHEDULE, Tab.NOTIFICATIONS))
+        assertTrue(nav.openScreen("map", EntityRef(RefKind.LOCATION, 6)))
+        assertEquals(6, nav.state.value.focusLocationId)
+        assertNull(nav.state.value.mapFocusLocationId)
+        assertTrue(nav.openScreen("map", null))
+        assertEquals(EventTab.LOCATIONS, ui().selectedEventTab)
+    }
 }

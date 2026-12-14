@@ -7,8 +7,9 @@ owns:
 
 # Android Release Pipeline — Setup Guide
 
-The workflow at `.github/workflows/android.yml` (run by hand while CI is in lean mode, see `docs/ci-and-store.md`)
-builds a signed AAB and uploads it to Google Play: `develop` → internal testing, `main` → production.
+The workflow at `.github/workflows/android.yml` (see `docs/ci-and-store.md`)
+builds a signed AAB and uploads it to Google Play: every push to `develop` → internal testing; `main`, run by hand
+only → production.
 Add the secrets below in **GitHub → Settings → Secrets and variables → Actions**
 before the first run.
 
@@ -16,44 +17,50 @@ before the first run.
 
 ## Secrets required
 
+### Upload key (signing)
+
+**Upload key reset: done (2026-12-13).** The old upload key's values were once written here (the repository is
+public), so the owner reset the upload key in Play Console (App integrity → Upload key reset). The new key is a PKCS12
+keystore with a strong password, valid in Play since Dec 12, 2026 at 8:39 PM Central (certificate SHA-1
+`F3:FE:97:94:AA:5D:F8:53:42:D0:2D:68:D4:35:95:53:0F:7E:C5:C5`, SHA-256
+`4C:B3:03:A4:7B:B3:8B:A0:BE:F6:3F:C1:31:D5:96:D2:92:D6:2E:67:8A:42:D2:84:F2:01:E3:34:8C:1A:C0:FF`, RSA 4096,
+valid until 2054). The four secrets below hold it, `upload_certificate.pem` is its certificate (public), and Android
+run 69 (version code 69000) was signed with it and accepted by Play internal testing. The old keystore is deleted.
+Never write a keystore path, alias or password into this repo again (docs, scripts or commit messages).
+
+Where the values live:
+- **CI**: the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEY_PASSWORD` (the `dev` and `production` environments read them; `android.yml` writes a temporary
+  `signing.properties` and deletes it after the build).
+- **Locally**: `signing.properties` at the repo root (`STORE_FILE`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`;
+  git-ignored), and the keystore file on the owner's Mac; its password is in the owner's macOS Keychain and password
+  manager. **Ask the owner** for them; attnd-web `SETUP.md` (Key reference → `ANDROID_KEYSTORE_BASE64`) says where
+  each lives. None of it goes into this repo.
+
 ### 1. `ANDROID_KEYSTORE_BASE64`
-Your release keystore file as a base64 string.
-
-Your existing keystore is at:
-```
-/Users/andrew/Documents/android_keystore/Untitled.jks
-```
-
-**How to encode it:**
+The upload keystore file (`.jks`) as a base64 string:
 ```bash
-base64 -i /Users/andrew/Documents/android_keystore/Untitled.jks | pbcopy
+base64 -i <path to the .jks> | pbcopy
 ```
 Paste the clipboard value as the secret.
 
-> **Keep the original .jks file safe.** If you lose it you cannot update the
-> app on Google Play — Google ties the signing key to the package permanently.
-> Consider storing a backup in a password manager or encrypted cloud storage.
+> **Keep the original .jks file safe**, with a backup in a password manager or encrypted storage. With Play App
+> Signing a lost or leaked upload key can be reset in Play Console; without it the app could never be updated.
 
 ---
 
 ### 2. `ANDROID_KEYSTORE_PASSWORD`
-The password for the keystore file.
-
-Current value (from your local `signing.properties`): `bedsheets`
+The keystore's password. Ask the owner.
 
 ---
 
 ### 3. `ANDROID_KEY_ALIAS`
-The alias of the key inside the keystore.
-
-Current value: `key0`
+The alias of the key inside the keystore. Ask the owner.
 
 ---
 
 ### 4. `ANDROID_KEY_PASSWORD`
-The password for the key itself (may be the same as the keystore password).
-
-Current value: `bedsheets`
+The key's own password (may be the same as the keystore password). Ask the owner.
 
 ---
 

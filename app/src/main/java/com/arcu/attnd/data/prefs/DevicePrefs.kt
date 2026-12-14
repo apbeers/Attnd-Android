@@ -6,7 +6,7 @@ import com.arcu.attnd.domain.AnonId
 import com.arcu.attnd.domain.AppLog
 import com.arcu.attnd.domain.LogEvent
 import java.time.YearMonth
-import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Small key/value settings that must survive restarts. The bundle itself lives in a file
@@ -42,14 +42,20 @@ class DevicePrefs(context: Context) {
 
     fun setDeviceId(id: String) = synchronized(this) { identity.edit(commit = true) { putString(KEY_DEVICE_ID, id) } }
 
+    /** Completed by [deviceIdResolved] once the launch resolved the id (`AttndApplication`, in the background). */
+    private val resolvedDeviceId = CompletableDeferred<String>()
+
+    /** Called once per process by `AttndApplication` after the id was resolved (with Block Store on a first launch). */
+    fun deviceIdResolved(id: String) {
+        resolvedDeviceId.complete(id)
+    }
+
     /**
-     * Stable device id. Normally resolved at launch (`AttndApplication`, with Block Store) before
-     * anything reads it; made here only if nothing resolved one.
+     * Stable device id: the app's own copy at once; on an install's first launch it waits (off the main thread) until
+     * `AttndApplication` resolved it with Block Store (≤ 2 s), so nothing makes a new id before a reinstall got its old
+     * one back.
      */
-    val deviceId: String
-        get() = storedDeviceId ?: synchronized(this) {
-            storedDeviceId ?: UUID.randomUUID().toString().also { setDeviceId(it) }
-        }
+    suspend fun deviceId(): String = storedDeviceId ?: resolvedDeviceId.await()
 
     /**
      * The logs' monthly anonymous id (docs/shared/logging.md §2), in the device file (not backed up, so a restored
@@ -300,6 +306,21 @@ class DevicePrefs(context: Context) {
         get() = identity.getString(KEY_SERVER_CHOICE, null)
         set(value) = identity.edit(commit = true) { if (value == null) remove(KEY_SERVER_CHOICE) else putString(KEY_SERVER_CHOICE, value) }
 
+    /**
+     * Debug builds: the dev server's static key, written into the device file by attnd-web's customer journey
+     * (its CI build carries none; [com.arcu.attnd.data.AttestedTokenProvider.debugKey]). Null everywhere else.
+     */
+    val journeyApiKey: String?
+        get() = identity.getString(KEY_JOURNEY_API_KEY, null)?.takeIf { it.isNotBlank() }
+
+    /**
+     * Dev and debug builds: the attend token of the attended customer-journey run this phone joined from
+     * (`?journey=` on the join link; `AppGraph.journeyMark`). In the device file: never restored onto another phone.
+     */
+    var journeyAttendToken: String?
+        get() = identity.getString(KEY_JOURNEY_ATTEND, null)
+        set(value) = identity.edit { if (value == null) remove(KEY_JOURNEY_ATTEND) else putString(KEY_JOURNEY_ATTEND, value) }
+
     companion object {
         const val PREFS_NAME = "attnd_prefs"
         private const val KEY_SERVER_CHOICE = "server_choice"
@@ -349,3 +370,9 @@ class DevicePrefs(context: Context) {
 
 /** API-026: [DevicePrefs.previewEventId] (kept apart from the companion's keys). */
 private const val KEY_PREVIEW_EVENT = "preview_event_id"
+
+/** [DevicePrefs.journeyApiKey]: the name scripts/journey/device.py writes. */
+private const val KEY_JOURNEY_API_KEY = "journey_api_key"
+
+/** [DevicePrefs.journeyAttendToken]. */
+private const val KEY_JOURNEY_ATTEND = "journey_attend"

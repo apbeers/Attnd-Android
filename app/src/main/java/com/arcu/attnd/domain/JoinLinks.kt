@@ -7,12 +7,13 @@ import java.nio.charset.StandardCharsets
 /** Parsing of the ways an event code reaches the app: App Links, QR codes and the Play install referrer. */
 object JoinLinks {
 
-    private const val HOST = "attnd.app"
-
     /**
-     * Extracts the event code from `https://attnd.app/join/<code>/` (with or without `www.`,
-     * trailing slash, query or fragment). A bare code (no scheme, no slash) is returned trimmed.
-     * Returns null for any other URL.
+     * Extracts the event code from `https://attnd.app/join/<code>/` or the dev server's
+     * `https://dev.attnd.app/join/<code>/` ([PlanShare.LINK_HOSTS], with or without `www.`, trailing slash,
+     * query or fragment): a dev event's QR codes and links name the dev server, as on iOS. The scheme, host and
+     * `join` segment are read in any case (an all-caps QR code, or a link typed into the code field, which
+     * capitalises); the code is kept as written (the server looks it up in any case). A bare code (no scheme, no
+     * slash) is returned trimmed. Returns null for any other URL.
      */
     fun parseJoinCode(raw: String?): String? {
         val value = raw?.trim().orEmpty()
@@ -25,9 +26,9 @@ object JoinLinks {
             return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-        if (host != HOST) return null
+        if (host !in PlanShare.LINK_HOSTS) return null
         val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
-        if (segments.size < 2 || segments[0] != "join") return null
+        if (segments.size < 2 || !segments[0].equals("join", ignoreCase = true)) return null
         // URI.path is already percent-decoded.
         return segments[1].trim().takeIf { it.isNotEmpty() }
     }
@@ -38,6 +39,23 @@ object JoinLinks {
      * `-_.:`), at most 512; null for anything else (also a bare code or a non-join URL). Never log or show it.
      */
     fun previewToken(raw: String?): String? {
+        val token = joinQuery(raw, "preview") ?: return null
+        if (token.isEmpty() || token.length > MAX_PREVIEW_TOKEN) return null
+        return token.takeIf { t -> t.all { it.isAsciiLetterOrDigit() || it in "-_.:" } }
+    }
+
+    /**
+     * An attended customer-journey run's attend token in a join link (`…/join/<code>/?journey=<token>`, attnd-web
+     * docs/system/journey.md → Attended runs): 24 hex characters, lowercased; null for anything else. Only dev and
+     * debug builds off production act on it (`AppGraph.journeyMark`).
+     */
+    fun journeyToken(raw: String?): String? =
+        joinQuery(raw, JOURNEY_PARAMETER)?.lowercase()?.takeIf { t -> t.length == 24 && t.all { it in '0'..'9' || it in 'a'..'f' } }
+
+    const val JOURNEY_PARAMETER = "journey"
+
+    /** The value of query parameter [name] of a join link, trimmed; null without one (or for a bare code). */
+    private fun joinQuery(raw: String?, name: String): String? {
         val value = raw?.trim().orEmpty()
         if (parseJoinCode(value) == null || !value.contains("/")) return null
         val uri = try {
@@ -45,12 +63,10 @@ object JoinLinks {
         } catch (_: Exception) {
             return null // Not logged: text that isn't a link (a typed code, a stray QR code) is no join link.
         }
-        val token = uri.rawQuery.orEmpty().split('&')
+        return uri.rawQuery.orEmpty().split('&')
             .map { it.split('=', limit = 2) }
-            .firstOrNull { it.size == 2 && decode(it[0]) == "preview" }
-            ?.let { decode(it[1]).trim() } ?: return null
-        if (token.isEmpty() || token.length > MAX_PREVIEW_TOKEN) return null
-        return token.takeIf { t -> t.all { it.isAsciiLetterOrDigit() || it in "-_.:" } }
+            .firstOrNull { it.size == 2 && decode(it[0]) == name }
+            ?.let { decode(it[1]).trim() }
     }
 
     private const val MAX_PREVIEW_TOKEN = 512

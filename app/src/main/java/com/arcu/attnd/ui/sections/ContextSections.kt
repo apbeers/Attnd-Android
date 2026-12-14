@@ -217,6 +217,7 @@ private fun LinkRow(title: String, onClick: () -> Unit) {
 /** A place's opening hours ("Hours"). */
 @Composable
 fun HoursSection(hours: String, modifier: Modifier = Modifier, title: String? = null) {
+    // graph: reads locations[].context.hours
     if (hours.isBlank()) return
     SectionCard(modifier) {
         SectionTitle(title ?: "Hours")

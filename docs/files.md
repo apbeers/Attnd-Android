@@ -28,11 +28,12 @@ app/
       LocationGrouping.kt         #   category grouping, filters, mappable pins, bounds
       JoinLinks.kt                #   /join/<code>/ App Links + install-referrer parsing; API-026 `previewToken` (`?preview=`)
       PreviewPhone.kt             #   API-026 `PreviewPoll`: changes/ answer → refresh / wait / stop, when it runs, the capsule, the join answer
-      ScreenshotRequest.kt        #   Debug store-screenshot mode: launch extras → screen to show
+      ScreenshotRequest.kt        #   Debug store-screenshot mode: launch extras → screen to show; the "See it work" story states
+      StoryClock.kt               #   "See it work" story clock: rebases the bundle so the event-local time reads the story time
       UsageAggregator.kt          #   API-005 counts by (name, detail, UTC 5-minute window) + metric names
       SupportInfo.kt              #   API-004 build/device/event details, support code, copy text
       ImageCachePlan.kt           #   API-007 image cache: file names, referenced URLs, stale files, budget; API-031 live place photos (never stored)
-      LiveUpdates.kt              #   API-007 poll interval (15 s after a failure), push refresh rules + jitter (API-026 `jitter_ms`), network tidy-ups (app-status hourly, devices on change, 15 s refresh skip), offline notice text
+      LiveUpdates.kt              #   API-007 poll interval (retry backoff after failures), push refresh rules + jitter (API-026 `jitter_ms`), network tidy-ups (app-status hourly, devices on change, 15 s refresh skip), offline notice text
       SearchText.kt               #   Search normalisation (lower-case, accents folded, punctuation → spaces) with index mapping
       SearchQuery.kt              #   Query parsing: tokens + time words (now/next/tonight/days/clock times), keywords(); TimeMatcher
       EventSearch.kt              #   Local search over the bundle: scoring, ranking, result detail lines, suggestions
@@ -82,12 +83,15 @@ app/
     data/
       net/HttpClient.kt           #   HttpURLConnection client (no caching, so 304s reach us)
       api/AttndApi.kt             #   v2 endpoints; 401 → re-attest → retry once; ETag/If-None-Match
-      api/ApiDtos.kt              #   @Serializable wire format (all fields nullable) + ApiJson config
+      api/ApiDtos.kt              #   @Serializable response wire format (all fields nullable) + ApiJson config
+      api/ApiRequests.kt          #   @Serializable request bodies (join, leave, device, usage, API-033 answer report): written, never decoded
+      api/LenientJson.kt          #   Lenient decoding: a value of the wrong type is dropped, never the response (iOS `lenient`)
       api/ApiMapper.kt            #   DTO → domain, applying defaults
       api/ContextMapper.kt        #   Lenient JsonElement decoding: API-018 context, API-023 theme, API-027 live_activity
       EventRepository.kt          #   Single source of truth (StateFlow bundle), join/leave/refresh, disk cache, push token state
       PreviewPoller.kt            #   API-026 preview phone: `changes/` long-poll while resumed (`EventViewModel.previewSync`)
-      ImageDiskCache.kt           #   API-007 offline images (filesDir/images/): fetch, prefetch, clean-up
+      ImageDiskCache.kt           #   API-007 offline images (filesDir/images/): fetch, prefetch, clean-up; memory-only downloads
+      ImageLoader.kt              #   The image loader: memory → disk → network (RemoteImage draws what it loads)
       OnDeviceAssistant.kt        #   ML Kit GenAI Prompt API wrapper: availability, model download, answer (guarded)
       UsageReporter.kt            #   API-005 anonymous usage counts: aggregate, flush every ~60 s / background / leave
       AttestedTokenProvider.kt    #   Bearer token: attestation JWT or static key
@@ -115,7 +119,7 @@ app/
       AttndApp.kt                 #   Root composable, theme (accent colour), EventShell with NavigationSuiteScaffold
       MapTab.kt                   #   Foldable-aware map + secondary pane
       assistant/                  #   Event assistant: AssistantController (the chat's turns, proposals, ActionExecutor, the model's tool loop, live hints), PlanChat (AskAttndChat: bubbles, working / done lines, inline components, proposal + Undo cards, follow-up chips, composer, Your Day, download card, wide layout; RunningLateCard), AssistantBlocksUi (one component per block type), MiniMap (+ QrImage, day routes), AssistantIntents (share, Maps)
-      components/                 #   ComponentView.kt (the one renderer: ComponentView / ScreenComponentView, ComponentHost), ScreenEnv.kt (LocalScreenEnv, rememberSections), EventInfo.kt (EventInfoCard, EventWebsiteButton), RemoteImage, PanePair (the one two-pane container), FoldAwareBox, PaneSnackbarHost (Undo toast in one pane), IdListDetail, banners, chips, QR scanner; Glance.kt (DistanceArrow, WalkTime, HeartButton, AskAboutButton, PeekSheet, UpdateBanner, LocalEventActions, LocalScreenshotMode)
+      components/                 #   ComponentView.kt (the one renderer: ComponentView / ScreenComponentView, ComponentHost, DetailHost: every screen's sections), ScreenEnv.kt (LocalScreenEnv, rememberSections), EventInfo.kt (EventInfoCard, EventWebsiteButton), RemoteImage, PanePair (the one two-pane container), FoldAwareBox, PaneSnackbarHost (Undo toast in one pane), IdListDetail, banners, chips, QR scanner; Glance.kt (DistanceArrow, WalkTime, HeartButton, AskAboutButton, PeekSheet, UpdateBanner, LocalEventActions, LocalScreenshotMode)
       sections/                   #   ContextSections.kt: API-018 sections (performers + Listen on Apple Music, good to know, links, hours, menu, FAQ, amenities, text), PhotoCreditLine (API-031)
       screens/                    #   Home (layout sections), LocationDetail / ScheduleDetail / EventInfoScreen (+ OptionsEventRows) from the layout, PlaceEventsDisclosure, Launch, Map, Locations, Schedule, Notifications, Flyer, Options (+ LogViewerScreen), Search (SearchFab, EventTopBar, SearchDetail), Onboarding (tour)
       theme/
@@ -144,12 +148,14 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `data/log/PerfRecorder.kt` | API-014 perf counts into the usage batch |
 | `data/log/PermissionLog.kt` | Logs permission answers where they were asked |
 | `data/net/ServerHost.kt` | The API host of this process (`BuildConfig.ATTND_SERVER`, or the test server chosen in Options) |
+| `domain/AnswerReport.kt` | API-033 "Report this answer": reasons, which turns, the answer's visible text, log fields |
 | `domain/AppUpdate.kt` | API-003: required update (the update screen) or available (a banner) |
 | `domain/Banners.kt` | The status pills (`StatusBadges.all`) and the swipe-up-to-dismiss rule |
 | `domain/JoinErrors.kt` | API-025: what the launch screen says when a join is refused (`event_full_free`) |
 | `domain/MapCamera.kt` | The map's location button cycle and chip refits |
 | `domain/MyScheduleText.kt` | My schedule's words in the UI |
 | `domain/PermissionRules.kt` | Options → Permissions: the system's answer and what each row offers |
+| `domain/RetryBackoff.kt` | Exponential backoff: the refresh retry poll (15 s → 5 min, ±20 %) and attestation (10 min → 1 h) |
 | `domain/ServerSwitch.kt` | The servers a test build can switch between |
 | `live/LiveNotifications.kt` | The Live Update, reminder and urgent notifications and their channels |
 | `live/LiveUpdateController.kt` | Drives the Live Update and reminders on the device (no server) |
@@ -160,7 +166,8 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `ui/assistant/AssistantController.kt` | The chat's turns, proposals, the executor, the model's tool loop, live hints |
 | `ui/assistant/AssistantIntents.kt` | The system sheets the assistant hands off to (share, Maps) |
 | `ui/assistant/MiniMap.kt` | The lite-mode mini map with numbered stops and legs; `QrImage` |
-| `ui/assistant/PlanChat.kt` | Ask Attnd's chat (bubbles, working / done lines, components, proposal and Undo cards, composer, Your Day) |
+| `ui/assistant/PlanChat.kt` | Ask Attnd's chat (bubbles, working / done lines, components, proposal and Undo cards, composer, Your Day, the answer's report menu) |
+| `ui/assistant/ReportAnswerSheet.kt` | API-033: the "Report this answer" bottom sheet (reasons, note, Send) |
 | `ui/components/Banners.kt` | The pills and banners on screen, `SwipeUpToDismiss`, Reduce Motion |
 | `ui/components/Common.kt` | Shared small pieces (`rememberNow`, `rememberCountdownSeconds` / `CountdownClock`, chips, …) |
 | `ui/components/FoldAwareBox.kt` | The window's hinges in a container's own coordinates (`FoldPosture`) |
@@ -169,7 +176,7 @@ app/google-services.json          # (not committed) Firebase config for FCM
 | `ui/components/PanePair.kt` | The one two-pane container on `SupportingPaneScaffold` |
 | `ui/components/PaneSnackbarHost.kt` | The Undo toast kept in one pane |
 | `ui/components/QrScanner.kt` | The camera QR scanner dialog |
-| `ui/components/RemoteImage.kt` | The image loader: memory → disk → network |
+| `ui/components/RemoteImage.kt` | A remote image (`RemoteImage`, `ImagePlaceholder`), loaded by `data/ImageLoader.kt` |
 | `ui/screens/EventInfoScreen.kt` | The event's info from the `event_info` layout |
 | `ui/screens/FlyerScreen.kt` | The flyer: an image inline, or a PDF in the system viewer |
 | `ui/screens/HomeScreen.kt` | The Home tab from the `home` layout; two columns and tabletop |

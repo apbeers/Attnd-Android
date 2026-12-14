@@ -23,7 +23,6 @@ import com.arcu.attnd.data.ScheduleController
 import com.arcu.attnd.data.RefreshResult
 import com.arcu.attnd.data.SyncState
 import com.arcu.attnd.data.UsageReporter
-import com.arcu.attnd.data.api.AttndApi
 import com.arcu.attnd.data.log.DiagnosticsController
 import com.arcu.attnd.data.log.DiagnosticsState
 import com.arcu.attnd.data.log.PerfRecorder
@@ -106,6 +105,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -228,6 +228,8 @@ data class AppUiState(
     val inAppBanner: InAppBanner? = null,
     /** Store-screenshot mode: no location tracking, map glance features, badge or banner. */
     val isScreenshot: Boolean = false,
+    /** Screenshot mode's story `walk`: the position is tracked after all (walk time and route on the map). */
+    val screenshotShowsPosition: Boolean = false,
     /**
      * Store screenshots of the tab screens (not Home, Ask Attnd or the Live Update): the tabs without Home, titled
      * as before ("Locations"), and the built-in screens instead of the event's layouts.
@@ -297,6 +299,8 @@ class EventViewModel(
     private val perf: PerfRecorder,
     /** Organizer updates pushed while the app is open (`AppGraph.inAppBanners`). */
     private val inAppBanners: Flow<InAppBanner> = emptyFlow(),
+    /** A join from a link went through (`AppGraph.journeyJoined`: an attended journey run's `?journey=` token). */
+    private val joinedFromLink: (link: String, eventId: Int?) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     /** The parts of [SupportInfo] that never change while the process runs. */
@@ -305,10 +309,11 @@ class EventViewModel(
         versionCode = BuildConfig.VERSION_CODE,
         buildType = BuildConfig.BUILD_TYPE,
         serverHost = ServerHost.host,
-        apiVersion = AttndApi.API_VERSION,
+        apiVersion = repository.apiVersion,
         osVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         device = "${Build.MANUFACTURER} ${Build.MODEL}",
-        deviceId = repository.deviceId,
+        // Filled in with the resolved id below (on a first launch it may still be resolving here).
+        deviceId = "",
     )
 
     /** Set when the app leaves the foreground (and at launch): the next resume counts as `app_open`. */
@@ -409,7 +414,8 @@ class EventViewModel(
                 nearby = state.nearby,
                 showOptions = navState.showOptions && bundle != null,
                 notificationsEnabled = state.notificationsEnabled,
-                showUserLocation = state.showUserLocation,
+                showUserLocation = state.showUserLocation || screenshot?.showsPosition == true,
+                screenshotShowsPosition = screenshot?.showsPosition == true,
                 focusLocationId = navState.focusLocationId,
                 focusScheduleItemId = navState.focusScheduleItemId,
                 focusNotificationId = navState.focusNotificationId,
@@ -429,6 +435,7 @@ class EventViewModel(
                 showUpdateBanner = update.level == UpdateLevel.AVAILABLE &&
                     update.latestVersion != state.dismissedUpdateVersion,
                 supportInfo = baseSupportInfo.copy(
+                    deviceId = repository.storedDeviceId.orEmpty(),
                     eventName = bundle?.event?.name,
                     eventCode = bundle?.event?.eventCode,
                     eventId = bundle?.event?.id,
@@ -655,6 +662,7 @@ class EventViewModel(
         viewModelScope.launch {
             startJob.join()
             join(silent = false, via = via, previewToken = previewToken) { repository.lookup(code) }
+            if (repository.bundle.value != null) joinedFromLink(trimmed, repository.currentEventId)
         }
     }
 
@@ -738,9 +746,11 @@ class EventViewModel(
     fun startScreenshot(request: ScreenshotRequest) {
         screenshotMode = true
         screenshotRequest = request
+        if (request.storyClock != null) repository.presentBundle = { request.story(it, Instant.now()) }
         schedule.useMemoryStorage()
         planStore.useMemory()
         liveUpdates.screenshot = request.postsLiveUpdate
+        liveUpdates.screenshotSummary = request.screen == ScreenshotScreen.WRAP
         liveUpdates.suspended = !request.postsLiveUpdate
         liveUpdates.requestRefresh()
         nav.update { it.copy(showOptions = false, focusLocationId = null, planOpen = false) }
@@ -782,6 +792,10 @@ class EventViewModel(
         withTimeoutOrNull(SCREENSHOT_CHAT_WAIT_MS) { assistantController.state.first { it.eventId == eventId } }
         assistantController.clearConversation()
         nav.showPlan()
+        if (screenshotRequest?.screen == ScreenshotScreen.ASK) {
+            assistantController.submit(ScreenshotRequest.ASK_STORY)
+            return
+        }
         assistantController.submit(ScreenshotRequest.ASK_NEXT)
         assistantController.planRequest(ScreenshotRequest.ASK_PLAN, source = "example")
     }
@@ -824,7 +838,7 @@ class EventViewModel(
      * Runs while the activity is resumed: refresh now (the app came to the foreground), then poll
      * while an event is joined. API-007: live updates come from `content_updated` pushes, so the poll
      * is a safety net every 5 minutes, or every 60 s when the server has no push token for this
-     * device, every 15 s while the last refresh failed ([LiveUpdates.pollIntervalMs]). Polls are conditional GETs (usually `304`) and silent
+     * device; after failed refreshes it backs off from 15 s to 5 min with ±20 % jitter ([LiveUpdates.pollIntervalMs]). Polls are conditional GETs (usually `304`) and silent
      * (no spinner); at these intervals one failed poll shows the offline notice
      * ([LiveUpdates.failuresBeforeOfflineNotice]). Cancelled automatically when the activity pauses.
      */
@@ -841,7 +855,7 @@ class EventViewModel(
         if (lastSync == null || System.currentTimeMillis() - lastSync > RESUME_DEBOUNCE_MS) repository.refresh()
         var lastInterval = 0L
         while (true) {
-            val interval = LiveUpdates.pollIntervalMs(repository.hasPushToken, repository.lastRefreshFailed)
+            val interval = LiveUpdates.pollIntervalMs(repository.hasPushToken, repository.refreshFailures, Random.nextDouble())
             if (interval != lastInterval) {
                 lastInterval = interval
                 AppLog.trace(LogEvent.NET_POLL_SCHEDULED, "Safety poll every ${interval / 1000} s", mapOf("interval_s" to interval / 1000, "has_push_token" to repository.hasPushToken))
@@ -1385,7 +1399,7 @@ class EventViewModel(
                 EventViewModel(
                     app, app.graph.repository, app.graph.prefs, app.graph.usage, app.graph.assistant, app.graph.hearts,
                     app.graph.schedule, app.graph.permissions, app.graph.plans, app.graph.liveUpdates, app.graph.diagnostics, app.graph.perf,
-                    app.graph.inAppBanners,
+                    app.graph.inAppBanners, app.graph::journeyJoined,
                 )
             }
         }

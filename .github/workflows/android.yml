@@ -1,33 +1,65 @@
 # Android pipeline
 #   every run         → "Unit tests & lint" (debug unit tests + lint; pull requests also assemble the debug
-#                       app), and in parallel "Integration · dev" / "Integration · prod": the live API tests
-#                       (src/test/.../integration) against each server. The integration jobs never gate
-#                       delivery; prod may fail without failing the run (continue-on-error).
-#   push to develop   → also, in parallel: "Signed bundle" (the `dev` build type: release-signed, not
-#                       debuggable, no R8, BuildConfig.DEV = debug logging + uploads; kept as an artifact);
-#                       then "Publish to Play" (Linux, needs the tests and the bundle) → internal testing (dev server).
-#   push to main      → the same with the `release` build type (R8) → Play production (rollout set by
+#                       app), and in parallel "Integration · dev" / "Integration · prod" (only with the repository
+#                       variable CI_FULL = 'true'): the live API tests (src/test/.../integration) against each server.
+#                       The integration jobs never gate delivery; prod may fail without failing the run.
+#   push to develop   → automatic (like iOS → TestFlight). Also, in parallel: "Signed bundle" (the `dev` build
+#                       type: release-signed, not debuggable, R8 minified like release so keep-rule problems show
+#                       here first, BuildConfig.DEV = debug logging + uploads; kept as an artifact, its mapping
+#                       posted to the dev server); then "Publish to Play" (Linux, needs the tests and the bundle)
+#                       → internal testing (dev server), with the R8 mapping.
+#   main (by hand)    → main has no push trigger: a production release is "Run workflow" on main, with the owner's
+#                       OK. The same jobs with the `release` build type (R8) → Play production (rollout set by
 #                       PLAY_ROLLOUT), together with the store listing text from store/en-US and the R8
 #                       mapping.txt (edits.deobfuscationfiles), all in one Play edit. The bundle job also posts
 #                       the mapping to attnd-web (POST /api/diagnostics/symbols/, API-013) for crash retrace.
 #                       Screenshots are separate and manual: store-screenshots.yml; text-only updates: store-text.yml.
+#   play_action       → by hand only (the weekly maintenance run, attnd-web docs/ops/weekly-maintenance.md):
+#                       integration = only the Integration matrix of the dispatched ref (on main: the shipped client
+#                       against the new server); the rest build nothing, just "Play track": status / vitals (read only), or promote a version code already on the track
+#                       (the draft a main run made with play_draft) to a staged rollout, halt, resume or complete it.
 # Gradle caches (~/.gradle/caches incl. the build cache, and the wrapper) are kept between runs per job and
 # saved by every push (pull requests only read them).
 # Docs-only commits don't run; a newer push to develop cancels the older run (main never cancels).
+# The docs check and the architecture rules run in arch.yml (Linux, every push and pull request), not here.
 #
 # Setup: see SETUP.md in attnd-web. Uses only GitHub's own actions + Google's APIs.
+# How CI runs across the three repos: attnd-web docs/system/ci-pipelines.md.
 name: Android
 
-# LEAN MODE (early build-out, Nov 2026): the pipeline never runs on push or pull requests, only when started
-# by hand (Actions → Android → Run workflow, choose the branch). The integration matrix additionally needs the
-# repository variable CI_FULL = 'true'. Full pipeline + how to restore it: attnd-web docs/system/ci-pipelines.md.
 on:
+  push:
+    branches: [develop]
+    # Screenshots have their own manual workflow (store-screenshots.yml); listing text has store-text.yml.
+    paths-ignore: ['**/*.md', 'docs/**', 'scripts/ci/screenshots.sh', 'scripts/ci/compose_screenshots.py',
+                   'scripts/ci/story_elements.py', 'store/en-US/captions.txt', '.github/workflows/store-*.yml',
+                   '.github/workflows/arch.yml']
+  pull_request:
+    paths-ignore: ['**/*.md', 'docs/**', 'store/**', '.github/workflows/store-*.yml', '.github/workflows/arch.yml']
   workflow_dispatch:
     inputs:
       play_draft:
         description: 'Play: upload as a draft release (nothing sent for review; send it from Play Console)'
         type: boolean
         default: false
+      play_action:
+        description: 'release = build and publish as usual; integration = only the live API tests (dev + prod) of this ref, e.g. main = the shipped client; the others build nothing and act on a Play track'
+        type: choice
+        options: [release, integration, status, vitals, promote, halt, resume, complete]
+        default: release
+      version_code:
+        description: 'promote: the version code already on the track (the proven build); vitals: the one to watch'
+        type: string
+        default: ''
+      rollout:
+        description: 'promote / resume: the staged rollout fraction (0.1 = 10 %)'
+        type: string
+        default: '0.1'
+      track:
+        description: 'promote / halt / resume / complete: the track'
+        type: choice
+        options: [production, internal]
+        default: production
 
 concurrency:
   group: android-${{ github.ref }}
@@ -42,6 +74,7 @@ env:
 jobs:
   test:
     name: Unit tests & lint
+    if: (inputs.play_action || 'release') == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -49,8 +82,6 @@ jobs:
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
     steps:
       - uses: actions/checkout@v7
-      - name: Docs check
-        run: python3 scripts/docs/check.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -103,7 +134,7 @@ jobs:
 
   bundle:
     name: Signed bundle
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    if: (inputs.play_action || 'release') == 'release' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'dev' }}
@@ -113,7 +144,7 @@ jobs:
       VERSION_NAME: 2.0.${{ github.run_number }}
       ATTND_SERVER: ${{ vars.ATTND_SERVER || 'attnd.app' }}
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-      # develop → the `dev` build type (readable code, debug logging); main → `release` (R8 minify).
+      # develop → the `dev` build type (debug logging, R8 like release); main → `release`.
       BUILD_TYPE: ${{ github.ref == 'refs/heads/main' && 'release' || 'dev' }}
     steps:
       - uses: actions/checkout@v7
@@ -151,7 +182,7 @@ jobs:
           } > signing.properties
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json; fi
       # lintVital (release lint for fatal issues) is skipped: "Unit tests & lint" runs the full lintDebug in
-      # parallel. The Kotlin compile (and R8 for release) always run (the version code changes BuildConfig).
+      # parallel. The Kotlin compile and R8 always run (the version code changes BuildConfig).
       - name: Signed bundle
         id: bundle
         run: |
@@ -159,7 +190,7 @@ jobs:
           ./gradlew "bundle$VARIANT" -x "lintVital$VARIANT"
           mkdir -p "$RUNNER_TEMP/out"
           cp "app/build/outputs/bundle/$BUILD_TYPE/app-$BUILD_TYPE.aab" "$RUNNER_TEMP/out/app.aab"
-          # R8 mapping (release only: the dev build type isn't minified) and native symbols, when built.
+          # R8 mapping (both build types are minified) and native symbols, when built.
           MAPPING="app/build/outputs/mapping/$BUILD_TYPE/mapping.txt"
           if [ -f "$MAPPING" ]; then cp "$MAPPING" "$RUNNER_TEMP/out/mapping.txt"; fi
           NATIVE="app/build/outputs/native-debug-symbols/$BUILD_TYPE/native-debug-symbols.zip"
@@ -177,9 +208,9 @@ jobs:
           retention-days: 7
       # API-013: the R8 mapping to attnd-web, keyed by version code, so the Diagnostics panel can retrace
       # crash stacks. Production: ATTND_PROD_CI_KEY on attnd.app; the dev server takes its static key. Only
-      # when a mapping was built (main); a failure is a warning, never a failed release.
+      # when a mapping was built; a failure is a warning, never a failed release.
       - name: Mapping to attnd-web
-        if: ${{ hashFiles('app/build/outputs/mapping/release/mapping.txt') != '' }}
+        if: ${{ hashFiles('app/build/outputs/mapping/*/mapping.txt') != '' }}
         env:
           SYMBOLS_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ATTND_PROD_CI_KEY || secrets.ATTND_API_KEY }}
         run: |
@@ -213,7 +244,7 @@ jobs:
           sparse-checkout: |
             scripts/ci
             store
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: android-bundle
           path: bundle
@@ -232,7 +263,7 @@ jobs:
           ALL_TRACKS: ${{ github.ref == 'refs/heads/main' && !inputs.play_draft && '1' || '' }}
         run: |
           python3 -m pip install --quiet "pyjwt[crypto]"
-          # Release builds also give Play their R8 mapping (and native symbols, if any) in the same edit.
+          # Every build gives Play its R8 mapping (and native symbols, if any) in the same edit.
           MAPPING=""; [ -f bundle/mapping.txt ] && MAPPING=bundle/mapping.txt
           NATIVE=""; [ -f bundle/native-debug-symbols.zip ] && NATIVE=bundle/native-debug-symbols.zip
           python3 scripts/ci/play_publish.py bundle/app.aab \
@@ -240,13 +271,50 @@ jobs:
             ${LISTING:+--listing "$LISTING"} ${MAPPING:+--mapping "$MAPPING"} ${NATIVE:+--native-symbols "$NATIVE"} \
             ${DRAFT:+--draft} ${ALL_TRACKS:+--all-tracks}
 
+  play-track:
+    # By hand only (play_action other than release): acts on a release already on a Play track, uploads nothing.
+    # status / vitals only read; promote refuses a version code that is not on the track. The weekly maintenance run
+    # promotes the draft its main run made (the proven build) to a staged rollout, then halts it on a crash / ANR
+    # spike (vitals exits 3). Writes run in the production environment.
+    name: Play track · ${{ inputs.play_action }}
+    if: github.event_name == 'workflow_dispatch' && inputs.play_action != 'release' && inputs.play_action != 'integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ (inputs.play_action == 'status' || inputs.play_action == 'vitals') && 'dev' || 'production' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+      - name: ${{ inputs.play_action }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ACTION: ${{ inputs.play_action }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ROLLOUT: ${{ inputs.rollout }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not available to this environment"; exit 1
+          fi
+          python3 -m pip install --quiet "pyjwt[crypto]"
+          case "$ACTION" in
+            status)   python3 scripts/ci/play_publish.py --status ;;
+            vitals)   python3 scripts/ci/play_publish.py --vitals ${VERSION_CODE:+--version-code "$VERSION_CODE"} ;;
+            promote)  [ -n "$VERSION_CODE" ] || { echo "::error::promote needs version_code"; exit 1; }
+                      python3 scripts/ci/play_publish.py --track "$TRACK" --promote "$VERSION_CODE" --rollout "$ROLLOUT" ;;
+            halt)     python3 scripts/ci/play_publish.py --track "$TRACK" --halt ;;
+            resume)   python3 scripts/ci/play_publish.py --track "$TRACK" --resume --rollout "$ROLLOUT" ;;
+            complete) python3 scripts/ci/play_publish.py --track "$TRACK" --complete ;;
+          esac
+          python3 scripts/ci/play_publish.py --status | tee -a "$GITHUB_STEP_SUMMARY"
+
   integration:
     # Live API tests through the app's real client (HttpClient → AttndApi → ApiMapper), pure JVM, against
     # the DEMO event. Separate from the unit tests above so a server problem never blocks a release: no job
     # depends on these. Prod uses a CI key the server accepts only for DEMO; until it is set there, that job
     # fails as a warning (continue-on-error) and the run stays green.
     name: Integration · ${{ matrix.target }}
-    if: vars.CI_FULL == 'true'
+    if: (vars.CI_FULL == 'true' && (inputs.play_action || 'release') == 'release') || inputs.play_action == 'integration'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: ${{ matrix.target == 'prod' }}

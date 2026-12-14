@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -59,6 +61,8 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,8 +92,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -102,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arcu.attnd.data.AssistantAvailability
 import com.arcu.attnd.domain.ActionName
+import com.arcu.attnd.domain.AnswerReport
 import com.arcu.attnd.domain.AssistantBlock
 import com.arcu.attnd.domain.Chip
 import com.arcu.attnd.domain.Component
@@ -198,6 +205,7 @@ fun AskAttndChat(
     val stack = remember(stackText) { DetailStack(stackText) { stackText = it } }
     val wrapped = remember(actions, stack) { actions.opening { stack.push(it.entry()) } }
     val host = remember(mySchedule) { ComponentHost(mySchedule = mySchedule) }
+    val snackbar = remember { SnackbarHostState() }
 
     BackHandler {
         when {
@@ -224,6 +232,7 @@ fun AskAttndChat(
             return@CompositionLocalProvider
         }
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
                     title = { Text("Ask Attnd") },
@@ -252,7 +261,7 @@ fun AskAttndChat(
                 showsSupporting = true,
                 modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
                 main = {
-                    ChatColumn(controller, state, bundle, model, planner, request, focusInput, onRequestConsumed, onSearch, onDownloadModel, Modifier.fillMaxSize())
+                    ChatColumn(controller, state, bundle, model, planner, request, focusInput, onRequestConsumed, onSearch, onDownloadModel, snackbar, Modifier.fillMaxSize())
                 },
                 supporting = { LastComponentPane(state, actions.plan, Modifier.fillMaxSize()) },
             )
@@ -274,6 +283,7 @@ private fun ChatColumn(
     onRequestConsumed: () -> Unit,
     onSearch: () -> Unit,
     onDownloadModel: () -> Unit,
+    snackbar: SnackbarHostState,
     modifier: Modifier,
 ) {
     val list = rememberLazyListState()
@@ -289,6 +299,18 @@ private fun ChatColumn(
     }
     var downloadDismissed by rememberSaveable { mutableStateOf(false) }
     val showDownload = !downloadDismissed && model.availability in setOf(AssistantAvailability.DOWNLOADABLE, AssistantAvailability.DOWNLOADING)
+    // API-033: the turn whose "Report this answer" sheet is open.
+    var reporting by rememberSaveable { mutableStateOf<Long?>(null) }
+    reporting?.let { turnId ->
+        ReportAnswerSheet(
+            onSend = { reason, note ->
+                reporting = null
+                controller.report(turnId, reason, note)
+                scope.launch { snackbar.showSnackbar(AnswerReport.THANKS) }
+            },
+            onDismiss = { reporting = null },
+        )
+    }
 
     Column(modifier.imePadding()) {
         LazyColumn(
@@ -301,7 +323,14 @@ private fun ChatColumn(
             liveHints(controller, state)
             if (state.turns.isEmpty()) item(key = "your-day") { YourDay(planner.plan) }
             state.turns.forEachIndexed { index, turn ->
-                item(key = "t${turn.id}") { ChatTurn(controller, turn, stage = state.stage, last = index == state.turns.lastIndex) }
+                item(key = "t${turn.id}") {
+                    ChatTurn(
+                        controller, turn, stage = state.stage, last = index == state.turns.lastIndex,
+                        reportable = AnswerReport.canReport(turn.blocks, turn.streaming, screenshot),
+                        reported = turn.id in state.reportedTurns,
+                        onReport = { reporting = turn.id },
+                    )
+                }
             }
             if (state.turns.none { it.streaming } && state.stage != null) {
                 item(key = "working") { WorkingLine(state.stage) }
@@ -389,8 +418,19 @@ private fun YourDay(plan: Plan?) {
 
 /** One turn: the bubble, then the working line or the done line and the blocks (chips go above the composer). */
 @Composable
-private fun ChatTurn(controller: AssistantController, turn: AssistantTurnUi, stage: String?, last: Boolean) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ChatTurn(
+    controller: AssistantController,
+    turn: AssistantTurnUi,
+    stage: String?,
+    last: Boolean,
+    reportable: Boolean,
+    reported: Boolean,
+    onReport: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    // API-033: a long press on the answer opens its menu too (the flag button below is the visible way in).
+    val longPress = if (reportable) Modifier.pointerInput(turn.id) { detectTapGestures(onLongPress = { menu = true }) } else Modifier
+    Column(Modifier.fillMaxWidth().then(longPress), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         turn.input?.let { Bubble(it) }
         if (turn.streaming) {
             WorkingLine(stage)
@@ -406,12 +446,33 @@ private fun ChatTurn(controller: AssistantController, turn: AssistantTurnUi, sta
             onConfirm = { index, yes -> controller.answer(turn.id, index, yes) },
         )
         turn.blocks.forEachIndexed { index, block ->
-            if (block !is AssistantBlock.Chips) AssistantBlockView(block, index, controls)
+            if (block !is AssistantBlock.Chips) {
+                // graph: renders android:screen:AssistantBlockView
+                // graph: reads schedule[].name, schedule[].start_time, locations[].name, plan_suggestions[].text
+                Box(if (index == 0) Modifier.testTag("assistant.answer") else Modifier) { AssistantBlockView(block, index, controls) }
+            }
         }
         // Chips of earlier turns stay where they were (only the last turn's move above the composer).
         if (!last) turn.blocks.filterIsInstance<AssistantBlock.Chips>().lastOrNull()?.let { AssistantBlockView(it, turn.blocks.indexOf(it), controls) }
         if (turn.applied != null && turn.applied.name != ActionName.PLAN_EDIT && turn.applied.name != ActionName.PLAN_VERSION) {
             TextButton(onClick = { if (turn.undone) controller.reapply(turn.id) else controller.undo(turn.id) }) { Text(if (turn.undone) "Redo" else "Undo") }
+        }
+        if (reportable) {
+            Box(Modifier.align(Alignment.End)) {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Outlined.Flag, contentDescription = if (reported) AnswerReport.REPORTED else AnswerReport.ACTION, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (reported) AnswerReport.REPORTED else AnswerReport.ACTION) },
+                        enabled = !reported,
+                        onClick = {
+                            menu = false
+                            onReport()
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -423,7 +484,7 @@ private fun Bubble(text: String) {
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 520.dp).padding(start = 48.dp),
+            modifier = Modifier.widthIn(max = 520.dp).padding(start = 48.dp).testTag("assistant.question"),
         ) {
             Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
         }
@@ -503,7 +564,8 @@ private fun ProposalCard(controller: AssistantController, proposal: PlanProposal
     val perOption = proposal.options.size > 1 && (proposal.kind == ProposalKind.ADD || proposal.kind == ProposalKind.REPLACE)
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        // graph: reads schedule[].name, schedule[].start_time, locations[].name
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("assistant.proposal"),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -713,7 +775,7 @@ private fun Composer(
         }
     }
 
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().testTag("assistant.input")) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,

@@ -74,7 +74,8 @@ object SampleBundles {
     const val PARTIAL_DISPLAY = """
     {
       "event": {"id": 2, "name": "Expo", "flyer_url": "https://attnd.app/f.pdf", "status": "archived", "paid": true, "is_demo": false},
-      "display": {"schedule_style": "by_location", "tabs": ["nonsense"], "default_tab": "flyer", "secondary_pane": "sideways"}
+      "display": {"schedule_style": "by_location", "tabs": ["nonsense"], "default_tab": "flyer", "secondary_pane": "sideways"},
+      "locations": [{"id": 1, "name": "Hall", "latitude": 32.75, "longitude": -97.33}]
     }
     """
 }

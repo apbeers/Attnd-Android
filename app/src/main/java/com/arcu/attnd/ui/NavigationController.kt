@@ -195,6 +195,8 @@ class NavigationController(private val current: () -> AppUiState) {
             "map" -> when {
                 ref?.kind == RefKind.LOCATION && Tab.MAP in tabs -> showOnMap(ref.id)
                 Tab.MAP in tabs -> selectTab(Tab.MAP)
+                // No Map tab (a schedule-only event, API-034): the place's detail, like iOS.
+                ref?.kind == RefKind.LOCATION -> focusLocation(ref.id)
             }
             "locations" -> if (ref?.kind == RefKind.LOCATION) focusLocation(ref.id) else if (Tab.LOCATIONS in tabs) selectTab(Tab.LOCATIONS)
             "schedule" -> if (ref?.kind == RefKind.SCHEDULE) focusScheduleItem(ref.id) else if (Tab.SCHEDULE in tabs) selectTab(Tab.SCHEDULE)

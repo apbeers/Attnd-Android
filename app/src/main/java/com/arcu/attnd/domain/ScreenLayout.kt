@@ -392,7 +392,7 @@ object ScreenFacts {
         if (event.coordinate != null) facts += "coordinate"
         if (bundle.schedule.isNotEmpty()) facts += "schedule"
         if (bundle.locations.isNotEmpty()) facts += "locations"
-        if (bundle.locations.any { it.coordinate != null }) facts += "pins"
+        if (bundle.display.hasMap && bundle.locations.any { it.coordinate != null }) facts += "pins"
         if (bundle.notifications.isNotEmpty()) facts += "updates"
         if (bundle.notifications.any { n -> n.isUrgent && n.sendTime?.let { sentWithin(it.toInstant(), state.now, UpdatesLayout.URGENT_WINDOW) } == true }) {
             facts += "urgent"

@@ -125,13 +125,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         // develop → Play internal testing (logging spec §4): the release build (upload-key signed, Play
-        // Integrity, no static key, package com.arcu.attnd so Play and google-services accept it) with
-        // readable code: no R8, so stack traces need no mapping. Not debuggable: Play rejects debuggable
-        // bundles on every track. BuildConfig.DEV turns on debug logging, uploads and the log viewer.
+        // Integrity, no static key, package com.arcu.attnd so Play and google-services accept it), minified
+        // and obfuscated by R8 exactly as release (initWith), so a missing keep rule breaks an internal build
+        // before it can break production. CI gives Play and the dev server its mapping.txt for retrace. Not
+        // debuggable: Play rejects debuggable bundles on every track. BuildConfig.DEV turns on debug logging,
+        // uploads and the log viewer.
         dev {
             initWith release
-            minifyEnabled = false
-            shrinkResources = false
             debuggable = false
             matchingFallbacks = ['release']
             buildConfigField "boolean", "DEV", "true"
@@ -269,7 +269,7 @@ dependencies {
     // Block Store: the device id survives a reinstall on this phone (not backed up to the cloud).
     implementation libs.play.services.auth.blockstore
 
-    // "Ask about this event": Gemini Nano on the device via ML Kit GenAI Prompt API (beta; runtime
+    // "Ask about this event": Gemini Nano on the device via ML Kit GenAI Prompt API (runtime
     // availability check, falls back to plain search).
     implementation libs.mlkit.genai.prompt
 

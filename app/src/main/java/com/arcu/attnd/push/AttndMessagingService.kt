@@ -62,6 +62,9 @@ class AttndMessagingService : FirebaseMessagingService() {
             ),
         )
 
+        // An attended journey run (dev / debug builds only): the owner's phone reports what reached it.
+        graph.journeyMark("device.push", mapOf("type" to type, "priority" to data[PushNotifications.KEY_PRIORITY].orEmpty()))
+
         when (data[PushNotifications.KEY_TYPE]) {
             PushNotifications.TYPE_CONTENT_UPDATED -> {
                 // FCM data values are strings.
@@ -92,8 +95,12 @@ class AttndMessagingService : FirebaseMessagingService() {
                     LiveNotifications.showUrgent(this, serverId, title ?: "Urgent update", body.orEmpty(), silent = inApp)
                     if (inApp) graph.inAppBanners.tryEmit(InAppBanner(serverId, title ?: "Urgent update", body.orEmpty(), urgent = true))
                     AppLog.notice(LogEvent.PUSH_HANDLED, "Urgent notification shown", mapOf("type" to type, "action" to "urgent", "ms" to SystemClock.elapsedRealtime() - received))
+                    graph.journeyMark("device.urgent", mapOf("title" to title.orEmpty()))
                     if (isForCurrentEvent && eventId != null && serverId != null) {
-                        graph.appScope.launch { graph.liveUpdates.onUrgent(eventId, serverId, title.orEmpty(), body.orEmpty()) }
+                        graph.appScope.launch {
+                            graph.liveUpdates.onUrgent(eventId, serverId, title.orEmpty(), body.orEmpty())
+                            graph.journeyMark("device.live", mapOf("urgent" to title.orEmpty()))
+                        }
                     }
                 } else if (title != null || body != null) {
                     val id = serverId ?: (System.currentTimeMillis() % Int.MAX_VALUE).toInt()

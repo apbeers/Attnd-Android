@@ -84,6 +84,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.testTag
 
 /**
  * The Home tab (iOS `HomeTab`): first and the default outside screenshot mode, no top app bar, nothing but
@@ -142,7 +144,10 @@ private val LEADING_FIRST = setOf("header", "urgent", "countdown", "now_next")
 
 @Composable
 private fun Section(section: LayoutSection) {
-    ComponentView(ComponentCatalogue.component(section))
+    // "See it work": the section's box in story captures (a uiautomator resource id in screenshot mode).
+    Box(Modifier.testTag("home.${section.type}")) {
+        ComponentView(ComponentCatalogue.component(section))
+    }
 }
 
 @Composable

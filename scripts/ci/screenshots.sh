@@ -29,6 +29,14 @@
 #   LIVE_CLOCK       the lock screen's time for `live` (default 09:41, as the demo status bar)
 #   LIVE_ZONE        its time zone (default America/Chicago: the DEMO event is in Fort Worth)
 #   OUT              output directory (default build/screenshots/raw)
+#   STORY_PLAN       "See it work" story mode (attnd-web docs/web/see-it-work-story.md): instead of the store
+#                    screens, capture each "android" entry of attnd-web's home/story/apps.json: the app's story
+#                    state at its story clock (--es attnd_story_clock / attnd_story_opens; demo-mode status bar
+#                    at that time; for lock-screen steps the device clock too), the test tags' boxes from
+#                    `uiautomator dump` (story_elements.py) and a few seconds of `screenrecord` ->
+#                    $STORY_OUT/<track>/<step>.png, .dark.png (night mode; STORY_DARK=0: none), .elements.json, .mp4
+#                    (default build/story/android). `walk` and `launch` grant location and put
+#                    the emulator ~250 m from the place (STORY_WALK_FROM lon,lat): the route / the events nearby.
 set -euo pipefail
 
 APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
@@ -192,6 +200,9 @@ log "Install $APK"
 endlog
 
 ui_dump() {
+  # The previous step's dump is removed first: `uiautomator dump` can fail with exit status 0 (no idle state on the
+  # lock screen, where the Live Update's timer ticks), and the old file would give this step another screen's boxes.
+  "$ADB" shell rm -f /sdcard/attnd_ui.xml > /dev/null 2>&1 || true
   "$ADB" shell uiautomator dump /sdcard/attnd_ui.xml > /dev/null 2>&1 && "$ADB" shell cat /sdcard/attnd_ui.xml 2> /dev/null || true
 }
 
@@ -312,6 +323,105 @@ capture() {
   "$ADB" exec-out screencap -p > "$OUT/$screen.png"
   echo "  $OUT/$screen.png ($(stat -c %s "$OUT/$screen.png") bytes)"
 }
+
+# ── "See it work" story (STORY_PLAN) ──────────────────────────────────────────────────────────
+story_capture() {  # track step screen clock opens location lock seconds [dark]
+  local track=$1 step=$2 screen=$3 clock=$4 opens=$5 location=$6 lock=$7 seconds=$8 dark=${9:-}
+  local dest="$STORY_OUT/$track" file hhmm args
+  mkdir -p "$dest"
+  file="$dest/$step${dark:+.dark}.png"
+  # Dark: the same step launched again in night mode (switching a running app recreates it: maps lose tiles,
+  # fields take focus), screenshot only.
+  if [ -n "$dark" ]; then sh_adb cmd uimode night yes; else sh_adb cmd uimode night no; fi
+  hhmm=${clock/:/}
+  unlock
+  restore_clock
+  sh_adb am force-stop "$PACKAGE"
+  sh_adb pm clear "$PACKAGE"
+  args=(--es attnd_screenshot "$screen")
+  [ "$clock" != - ] && args+=(--es attnd_story_clock "$clock")
+  [ "$opens" != - ] && args+=(--es attnd_story_opens "$opens")
+  # `adb shell` joins its arguments into one command line for the device's shell: a place name with spaces
+  # ("Taco Row") must be quoted for it, or the app gets "Taco" and shows the Places list instead of the place.
+  [ "$location" != - ] && args+=(--es attnd_screenshot_location "'${location//\'/}'")
+  if [ "$lock" = True ]; then
+    sh_adb pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
+    [ "$clock" != - ] && LIVE_CLOCK=$clock set_clock
+  fi
+  # walk: the route from here; launch: the events nearby (no permission prompt over the screen).
+  if [ "$screen" = walk ] || [ "$screen" = launch ]; then
+    sh_adb pm grant "$PACKAGE" android.permission.ACCESS_FINE_LOCATION || true
+    sh_adb pm grant "$PACKAGE" android.permission.ACCESS_COARSE_LOCATION || true
+    "$ADB" emu geo fix ${STORY_WALK_FROM:--97.33160 32.74941} > /dev/null 2>&1 || echo "::warning::story: couldn't set the emulator's position"
+  fi
+  sh_adb am start -W -n "$PACKAGE/$ACTIVITY" "${args[@]}"
+  sleep "$SETTLE_SECONDS"
+  [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
+  if [ "$screen" = walk ]; then "$ADB" emu geo fix ${STORY_WALK_FROM:--97.33160 32.74941} > /dev/null 2>&1 || true; sleep 5; fi
+  # A search field can bring the keyboard up (Schedule, Places): BACK only hides it.
+  if "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then sh_adb input keyevent KEYCODE_BACK; sleep 1; fi
+  if [ "$lock" = True ]; then
+    local waited=0
+    until live_posted; do
+      if [ "$waited" -ge "$LIVE_WAIT_SECONDS" ]; then echo "::warning::story $track/$step: no Live Update posted"; restore_clock; sh_adb cmd uimode night no; return 1; fi
+      sleep 2; waited=$((waited + 2))
+    done
+    lock_screen_settings
+    sh_adb input keyevent KEYCODE_SLEEP; sleep 3
+    sh_adb input keyevent KEYCODE_WAKEUP; sleep 2
+    [ "$clock" != - ] && demo clock -e hhmm "$hhmm"
+    sleep 4
+  fi
+  "$ADB" exec-out screencap -p > "$file"
+  if [ -n "$dark" ]; then
+    if [ "$lock" = True ]; then unlock; restore_clock; fi
+    sh_adb cmd uimode night no
+    echo "  $file ($(stat -c %s "$file") bytes, night mode)"
+    return 0
+  fi
+  ui_dump > "$dest/$step.ui.xml"
+  python3 "$(dirname "$0")/story_elements.py" "$dest/$step.ui.xml" "$file" > "$dest/$step.elements.json" || rm -f "$dest/$step.elements.json"
+  rm -f "$dest/$step.ui.xml"
+  # A few seconds of the screen as it is, for the clips (STORY_VIDEO=0: none, the platform graph's screens).
+  if [ "${STORY_VIDEO:-1}" = 1 ]; then
+    sh_adb rm -f /sdcard/attnd_story.mp4 || true
+    "$ADB" shell screenrecord --time-limit "${seconds%.*}" /sdcard/attnd_story.mp4 > /dev/null 2>&1 || true
+    "$ADB" pull /sdcard/attnd_story.mp4 "$dest/$step.mp4" > /dev/null 2>&1 || true
+  fi
+  if [ "$lock" = True ]; then unlock; restore_clock; fi
+  echo "  $file ($(stat -c %s "$file") bytes, clock $clock)"
+}
+
+if [ -n "${STORY_PLAN:-}" ]; then
+  STORY_OUT=${STORY_OUT:-build/story/android}
+  rm -rf "$STORY_OUT" && mkdir -p "$STORY_OUT"
+  python3 - "$STORY_PLAN" > "$LOG_DIR/story-plan.tsv" <<'PY'
+import json, sys
+for e in json.load(open(sys.argv[1])).get('android', []):
+    print('\t'.join(str(e.get(k) if e.get(k) is not None else '-') for k in
+                    ('track', 'step', 'screen', 'clock', 'opens', 'location', 'lock', 'seconds')))
+PY
+  captured=0
+  while IFS=$'\t' read -r track step screen clock opens location lock seconds <&3; do
+    if [ "$screen" = clip ]; then echo "  $track/$step: skipped (App Clips are iOS only)"; continue; fi
+    if story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds" \
+      || { sh_adb input keyevent KEYCODE_BACK; sleep 5; story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds"; }; then
+      captured=$((captured + 1))
+      # The same step in dark mode (<step>.dark.png; the page shows it under prefers-color-scheme: dark).
+      if [ "${STORY_DARK:-1}" = 1 ]; then
+        story_capture "$track" "$step" "$screen" "$clock" "$opens" "$location" "$lock" "$seconds" dark \
+          || echo "::warning::story $track/$step: no dark capture"
+      fi
+    else
+      echo "::warning::story $track/$step: not captured"
+    fi
+  done 3< "$LOG_DIR/story-plan.tsv"
+  demo clock -e hhmm 0941
+  "$ADB" logcat -d > "$LOG_DIR/logcat.txt" 2>/dev/null || true
+  echo "Story captures: $captured"; find "$STORY_OUT" -type f | sort
+  [ "$captured" -gt 0 ] || { echo "::error::No story captures"; exit 1; }
+  exit 0
+fi
 
 echo "Screens: $SCREENS"
 for screen in $SCREENS; do

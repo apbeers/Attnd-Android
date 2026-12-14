@@ -131,6 +131,8 @@ data class DisplayDto(
     @SerialName("secondary_pane") val secondaryPane: String? = null,
     @SerialName("accent_color") val accentColor: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null,
+    /** API-034: the event has a map; missing on older servers ([DisplayConfig.hasMap] falls back to the places). */
+    val map: Boolean? = null,
 )
 
 @Serializable
@@ -151,53 +153,6 @@ data class BundleDto(
      * (it doesn't yet, so current servers leave this null). Mapped in a later phase.
      */
     val layout: JsonElement? = null,
-)
-
-// ── Requests ────────────────────────────────────────────────────────────────
-
-const val PLATFORM = "android"
-
-@Serializable
-data class JoinRequest(
-    @SerialName("device_id") val deviceId: String,
-    val platform: String = PLATFORM,
-    @SerialName("push_token") val pushToken: String? = null,
-    @SerialName("app_version") val appVersion: String? = null,
-    /** API-026: the organizer's preview token from a "Preview on my phone" link; left out without one. Never logged. */
-    @SerialName("preview_token") val previewToken: String? = null,
-)
-
-@Serializable
-data class LeaveRequest(
-    @SerialName("device_id") val deviceId: String,
-)
-
-@Serializable
-data class DeviceRequest(
-    @SerialName("device_id") val deviceId: String,
-    val platform: String = PLATFORM,
-    @SerialName("push_token") val pushToken: String? = null,
-    @SerialName("app_version") val appVersion: String? = null,
-    val subscribed: Boolean? = null,
-)
-
-/**
- * `POST events/<id>/usage/` (API-005): anonymous counts per 5-minute window. Deliberately has no device id or
- * any other identifier; `detail` is left out when absent.
- */
-@Serializable
-data class UsageRequest(
-    val platform: String = PLATFORM,
-    val events: List<UsageEntryDto> = emptyList(),
-)
-
-@Serializable
-data class UsageEntryDto(
-    val name: String = "",
-    val detail: String? = null,
-    val count: Int = 1,
-    /** ISO 8601 UTC start of the 5-minute window the counts fell in. */
-    val at: String? = null,
 )
 
 @Serializable

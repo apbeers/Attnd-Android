@@ -18,11 +18,40 @@ class JoinLinksTest {
         assertEquals("FWFM2026", JoinLinks.parseJoinCode("attnd.app/join/FWFM2026/"))
         assertEquals("A B", JoinLinks.parseJoinCode("https://attnd.app/join/A%20B/"))
         assertEquals("FWFM2026", JoinLinks.parseJoinCode("  FWFM2026 "))
+        // A dev event's links name the dev server (attnd-web attnd/links.py), as iOS reads them.
+        assertEquals("FWFM2026", JoinLinks.parseJoinCode("https://dev.attnd.app/join/FWFM2026/"))
+        assertEquals("tok", JoinLinks.previewToken("https://dev.attnd.app/join/FWFM2026/?preview=tok"))
+    }
+
+    @Test
+    fun journeyToken_readsAnAttendedRunsToken() {
+        // attnd-web docs/system/journey.md → Attended runs (iOS JourneyProbeTests.testAttendTokenFromAJoinLink).
+        val token = "0123456789abcdef01234567"
+        assertEquals(token, JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=$token"))
+        assertEquals(token, JoinLinks.journeyToken("HTTPS://DEV.ATTND.APP/JOIN/E1NKJKMI/?JOURNEY=X&journey=${token.uppercase()}"))
+        assertEquals(token, JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?preview=tok&journey=$token"))
+        assertNull(JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=short"))
+        assertNull(JoinLinks.journeyToken("https://dev.attnd.app/join/E1NKJKMI/?journey=0123456789abcdef0123456z"))
+        assertNull(JoinLinks.journeyToken("https://example.com/join/E1NKJKMI/?journey=$token"))
+        assertNull(JoinLinks.journeyToken("E1NKJKMI"))
+        assertEquals("tok", JoinLinks.previewToken("https://dev.attnd.app/join/E1NKJKMI/?journey=$token&preview=tok"))
+    }
+
+    @Test
+    fun parseJoinCode_readsLinksInAnyCase() {
+        // A capitalising code field or an all-caps QR code (attnd-web docs/system/auth-and-links.md → Join links).
+        assertEquals("E1NKJKMI", JoinLinks.parseJoinCode("HTTPS://dev.attnd.app/JOIN/E1NKJKMI/"))
+        assertEquals("FWFM2026", JoinLinks.parseJoinCode("HTTPS://ATTND.APP/JOIN/FWFM2026/"))
+        assertEquals("fwfm2026", JoinLinks.parseJoinCode("https://WWW.Attnd.App/Join/fwfm2026"))
+        assertEquals("tok", JoinLinks.previewToken("HTTPS://DEV.ATTND.APP/JOIN/FWFM2026/?preview=tok"))
+        assertNull(JoinLinks.parseJoinCode("HTTPS://EXAMPLE.COM/JOIN/FWFM2026/"))
+        assertNull(JoinLinks.parseJoinCode("HTTPS://ATTND.APP/EVENTS/FWFM2026/"))
     }
 
     @Test
     fun parseJoinCode_rejectsOtherUrls() {
         assertNull(JoinLinks.parseJoinCode("https://example.com/join/FWFM2026/"))
+        assertNull(JoinLinks.parseJoinCode("https://staging.attnd.app/join/FWFM2026/"))
         assertNull(JoinLinks.parseJoinCode("https://attnd.app/events/FWFM2026/"))
         assertNull(JoinLinks.parseJoinCode("https://attnd.app/join/"))
         assertNull(JoinLinks.parseJoinCode(""))

@@ -287,8 +287,8 @@ class LiveFollowTest {
         val state = content(onlyPlace)
         assertEquals("event", state.nowSource)
         assertTrue(state.next!!.isPlace)
-        assertNull(state.next?.itemId)
-        assertEquals(20, state.next?.locationId)
+        assertNull(state.next.itemId)
+        assertEquals(20, state.next.locationId)
         assertEquals(dinner.start, state.freeUntil)
 
         // With an item: by start.

@@ -12,6 +12,7 @@ import com.arcu.attnd.data.EventRepository
 import com.arcu.attnd.data.HeadingSource
 import com.arcu.attnd.data.HeartStore
 import com.arcu.attnd.data.ImageDiskCache
+import com.arcu.attnd.data.ImageLoader
 import com.arcu.attnd.data.OnDeviceAssistant
 import com.arcu.attnd.data.PermissionsState
 import com.arcu.attnd.data.PlanStore
@@ -35,14 +36,15 @@ import com.arcu.attnd.domain.DebugMode
 import com.arcu.attnd.domain.DeviceIdentity
 import com.arcu.attnd.domain.DiagnosticsSource
 import com.arcu.attnd.domain.InAppBanner
+import com.arcu.attnd.domain.JoinLinks
 import com.arcu.attnd.domain.LogContext
 import com.arcu.attnd.domain.LogEvent
 import com.arcu.attnd.domain.LogLevel
 import com.arcu.attnd.domain.ServerSwitch
+import com.arcu.attnd.domain.TestServer
 import com.arcu.attnd.live.LiveNotifications
 import com.arcu.attnd.live.LiveUpdateController
 import com.arcu.attnd.push.PushNotifications
-import com.arcu.attnd.ui.components.ImageLoader
 import com.arcu.attnd.util.integrity.AttestationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +54,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
@@ -68,6 +69,10 @@ class AttndApplication : Application() {
         val prefs = DevicePrefs(this)
         // Before anything builds a URL: the test server picked in Options (dev and debug builds), else the build's.
         ServerHost.install(ServerSwitch.resolve(BuildConfig.ATTND_SERVER, prefs.serverChoice, BuildConfig.DEV))
+        // A debug build without a static key (the customer journey's): the key the journey wrote into the device file.
+        if (BuildConfig.DEBUG && BuildConfig.ATTND_API_KEY.isEmpty()) {
+            AttestedTokenProvider.debugKey = prefs.journeyApiKey.orEmpty()
+        }
         // Logging first (spec §2), so everything after it can log: logcat + the ring buffer.
         LogContext.process = LogContext.Process(
             env = LogContext.env(BuildConfig.BUILD_TYPE, ServerHost.host),
@@ -87,14 +92,14 @@ class AttndApplication : Application() {
             AppLog.onMissingFields = { event, missing -> Log.w("Attnd/logging", "${event.key} is missing required fields $missing") }
         }
         AppLog.sink = logSink
-        Trace.beginSection("app.onCreate")
         val blockStore = BlockStoreDeviceId(this)
+        // Attestation must be ready before the first API call; warmup() fetches the JWT in the
+        // background so it is usually cached by the time the UI needs data. Its device id waits
+        // for resolveDeviceId (below) like every other reader (DevicePrefs.deviceId()). Outside the
+        // trace section: lint's UnclosedTrace counts the suspending provider as code that may suspend.
+        AttestationManager.init(this) { prefs.deviceId() }
+        Trace.beginSection("app.onCreate")
         try {
-            // Before anything reads the device id (attestation, the first API call).
-            resolveDeviceId(prefs, blockStore)
-            // Attestation must be ready before the first API call; warmup() fetches the JWT in the
-            // background so it is usually cached by the time the UI needs data.
-            AttestationManager.init(this) { prefs.deviceId }
             AttestationManager.warmup()
             PushNotifications.createChannel(this)
             LiveNotifications.createChannels(this)
@@ -106,21 +111,34 @@ class AttndApplication : Application() {
         // perf.hang (iOS MainThreadWatchdog): debug and dev builds only.
         if (BuildConfig.DEV) MainThreadWatchdog { logSink.isForeground }.start()
         graph.exits.reportPendingLater()
-        // Usual launch: give Block Store the id when it lacks it (an install from before Block Store).
-        graph.appScope.launch { syncDeviceIdToBlockStore(prefs, blockStore) }
+        // Off the main thread: the device id, then (usual launch) give Block Store the id when it lacks it
+        // (an install from before Block Store). Readers of the id wait for it (DevicePrefs.deviceId()).
+        graph.appScope.launch(Dispatchers.IO) {
+            resolveDeviceId(prefs, blockStore)
+            syncDeviceIdToBlockStore(prefs, blockStore)
+        }
     }
 
     /**
      * The first launch of an install (no id in the app's preferences): a reinstall on the same phone
      * takes its old id back from Block Store, waiting at most [BLOCK_STORE_TIMEOUT_MS] (only this
-     * once; Play services' callbacks don't need the main thread), else a new UUID
-     * ([DeviceIdentity.resolve]). Later launches read the app's own copy straight away.
+     * once), else a new UUID ([DeviceIdentity.resolve]). Later launches read the app's own copy straight
+     * away. Runs in the background; attestation, join and every other request wait for it
+     * ([DevicePrefs.deviceId]), so nothing reads an id before Block Store had its say.
      */
-    private fun resolveDeviceId(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {
-        if (prefs.storedDeviceId != null) return
-        val kept = runBlocking(Dispatchers.IO) { withTimeoutOrNull(BLOCK_STORE_TIMEOUT_MS) { blockStore.read() } }
-        val resolution = DeviceIdentity.resolve(prefs = null, blockStore = kept) { UUID.randomUUID().toString() }
-        prefs.setDeviceId(resolution.id)
+    private suspend fun resolveDeviceId(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {
+        var resolved: String? = prefs.storedDeviceId
+        try {
+            if (resolved == null) {
+                val kept = withTimeoutOrNull(BLOCK_STORE_TIMEOUT_MS) { blockStore.read() }
+                val resolution = DeviceIdentity.resolve(prefs = null, blockStore = kept) { UUID.randomUUID().toString() }
+                prefs.setDeviceId(resolution.id)
+                resolved = resolution.id
+            }
+        } finally {
+            // Never leave readers waiting, whatever happened above.
+            prefs.deviceIdResolved(resolved ?: prefs.storedDeviceId ?: UUID.randomUUID().toString().also { prefs.setDeviceId(it) })
+        }
     }
 
     private suspend fun syncDeviceIdToBlockStore(prefs: DevicePrefs, blockStore: BlockStoreDeviceId) {
@@ -230,6 +248,34 @@ class AppGraph(context: Context, val prefs: DevicePrefs, logStore: LogStore, val
 
     /** The device-driven Live Update and reminders (shared spec §8). */
     val liveUpdates = LiveUpdateController(appContext, repository, hearts, plans, schedule, appScope, perf)
+
+    /**
+     * Attended customer-journey runs (attnd-web docs/system/journey.md → Attended runs): only dev and debug builds
+     * talking to a test server, never production, post the owner's phone's marks (`device.…`) to the run.
+     */
+    private val journeyAllowed: Boolean
+        get() = (BuildConfig.DEBUG || BuildConfig.DEV) && ServerHost.host != TestServer.PRODUCTION.host
+
+    /** A join from [link]: with an attend token (`?journey=`) this phone reports to that run from now on. */
+    fun journeyJoined(link: String, eventId: Int?) {
+        if (!journeyAllowed) return
+        val token = JoinLinks.journeyToken(link) ?: return
+        prefs.journeyAttendToken = token
+        journeyMark("device.joined", mapOf("event" to eventId?.toString().orEmpty()))
+    }
+
+    /** One mark to the attended run this phone joined from; nothing outside one. Failures are logged, not retried. */
+    fun journeyMark(step: String, detail: Map<String, String> = emptyMap()) {
+        if (!journeyAllowed) return
+        val token = prefs.journeyAttendToken ?: return
+        appScope.launch {
+            val status = api.postJourneyMark(token, step, detail + ("platform" to "android"))
+            AppLog.info(
+                LogEvent.LIFECYCLE_JOURNEY_MARK, "Attended journey: $step $status",
+                mapOf("step" to step, "status" to if (status == 200) "sent" else "failed", "http" to status),
+            )
+        }
+    }
 
     init {
         api.diagSession = { diagnostics.diagCode }
