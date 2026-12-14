@@ -44,7 +44,11 @@ from runapi import AttendeeApi, Recorder, RunApi, Skip  # noqa: E402
 
 CHECK_TIMEOUT = 120  # a console change the bundle already has must show after a pull to refresh within this
 JOIN_TIMEOUT = 90
-LIST_SCROLLS = 8  # at most this many swipes through a list without a search field (a look stops at the list's end)
+# At most this many swipes through a list without a search field (a look stops at the list's end). Place cards are
+# about a swipe tall and an emulator swipe moves the list by less than its length (no fling), so 8 swipes stopped
+# short of the last card of a 7-place event, where a new place is: journeys #43 and #44 (Dec 13, 2026) never saw it
+# although the app had applied the published bundle within seconds.
+LIST_SCROLLS = 24
 CHECK_EVERY = 2  # seconds between looks (each look starts with a pull to refresh, which waits for the fetch)
 FOLLOW_EVERY = 1  # seconds between reads of the web's marks while there's nothing to check or walk
 CONSOLE_STEPS = ('console.place_add_draft', 'console.place_publish', 'console.place_edit_and_pin',
@@ -202,15 +206,24 @@ class Participant:
     def shows(self, label, field, name, *, scrolls=4):
         """The screen showing `name` in the tab's list (searched, else scrolled through until the list ends), or None."""
         s = self.search(label, field, name)
+        swipes, still = 0, 0
         for _ in range(scrolls):
             if s.find(name, exact=True) or s.has(name) or s.find(field) is not None:
                 break
             seen = s.texts()
             self.phone.scroll(s)
+            swipes += 1
             s = self.screen()
-            if s.texts() == seen:  # the list's end: a swipe moved nothing
-                break
-        return s if (s.find(name, exact=True) or s.has(name)) else None
+            if s.texts() == seen:  # the list's end: a swipe moved nothing (twice: a dropped swipe isn't the end)
+                still += 1
+                if still >= 2:
+                    break
+            else:
+                still = 0
+        found = bool(s.find(name, exact=True) or s.has(name))
+        self.last_look = f'{label}: {"found" if found else "not found"} after {swipes} swipes' + (
+            ', at the list\'s end' if still >= 2 else '')
+        return s if found else None
 
     def eventually(self, what, check, tab='Home', timeout=CHECK_TIMEOUT, every=CHECK_EVERY):
         """Pull `tab` to refresh, check, again until it holds. The web marks a step done once the attendees' bundle has
@@ -224,6 +237,10 @@ class Participant:
                     return round(time.monotonic() - started, 1), result
             except (Skip, AssertionError) as exc:  # a tab can come back with content (API_V2 → Tab rules)
                 last = exc
+            # Each look says what it saw and which bundle the app has applied (its logcat), so a slow step tells a
+            # late bundle from a look that missed what the app shows.
+            print(f'  look at {round(time.monotonic() - started)} s: {getattr(self, "last_look", "-")}; '
+                  f'app bundle {self.phone.applied_version()}', flush=True)
             if time.monotonic() - started > timeout:
                 if isinstance(last, Skip):
                     raise last

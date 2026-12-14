@@ -307,10 +307,18 @@ class Adb:
         time.sleep(3)
 
     def scroll(self, screen, up=False):
+        # Most of the list's height per swipe (a place card is about a third of the screen's): from just above the
+        # bottom bar to just under the title, slowly enough that the list moves by the drag, not a fling.
         h = screen.height
-        y1, y2 = (int(h * 0.35), int(h * 0.70)) if up else (int(h * 0.70), int(h * 0.35))
-        self.sh('input', 'swipe', 540, y1, 540, y2, 400)
+        y1, y2 = (int(h * 0.22), int(h * 0.78)) if up else (int(h * 0.78), int(h * 0.22))
+        self.sh('input', 'swipe', 540, y1, 540, y2, 500)
         time.sleep(0.8)
+
+    def applied_version(self):
+        """The content_version of the last bundle the app applied (`net.bundle.applied` in its logcat), or None."""
+        out = self.run('logcat', '-d', '-s', 'Attnd/net:I', check=False, timeout=30)
+        found = re.findall(r'Bundle (\d+) applied', out or '')
+        return int(found[-1]) if found else None
 
     def to_top(self, screen):
         """Back to a list's top: three quick flings up (each travels several screens; one at the top does nothing)."""
@@ -551,6 +559,9 @@ class DryPhone:
 
     def scroll(self, screen, up=False):
         pass
+
+    def applied_version(self):
+        return (self.bundle or {}).get('content_version')
 
     def to_top(self, screen):
         pass
