@@ -29,9 +29,15 @@ TAB_TITLES = {'map': 'Map', 'locations': 'Places', 'schedule': 'Schedule', 'flye
 class Node:
     """One node of a `uiautomator dump` (or of the dry phone's screen)."""
 
-    def __init__(self, text='', desc='', rid='', bounds=(0, 0, 0, 0), selected=False, parent=None, action=None):
+    def __init__(self, text='', desc='', rid='', bounds=(0, 0, 0, 0), selected=False, parent=None, action=None,
+                 cls=''):
         self.text, self.desc, self.rid, self.bounds = text, desc, rid, bounds
-        self.selected, self.parent, self.action = selected, parent, action
+        self.selected, self.parent, self.action, self.cls = selected, parent, action, cls
+
+    @property
+    def editable(self):
+        """A text field (the tab's search field): it holds the typed query, which can be a row's whole name."""
+        return self.cls.endswith('EditText')
 
     @property
     def label(self):
@@ -70,9 +76,18 @@ class Screen:
         needle = needle.lower()
         return any(needle in t.lower() for t in self.texts())
 
-    def find(self, needle, *, exact=False, desc_only=False):
+    def has_row(self, needle):
+        """[has], outside text fields (a search field holding the typed name isn't the row)."""
+        needle = needle.lower()
+        return any(needle in (n.label or '').lower() for n in self.nodes if not n.editable)
+
+    def find(self, needle, *, exact=False, desc_only=False, rows=False):
+        """The first node whose text (or description) is / contains `needle`. `rows`: never a text field, so a search
+        that typed a row's whole name finds (and taps) the row, not the field holding the query."""
         needle = needle.lower()
         for n in self.nodes:
+            if rows and n.editable:
+                continue
             for value in ((n.desc,) if desc_only else (n.text, n.desc)):
                 v = (value or '').lower()
                 if v and (v == needle if exact else needle in v):
@@ -101,7 +116,7 @@ def parse_dump(xml):
             height = max(height, bounds[3])
             node = Node(text=child.get('text', ''), desc=child.get('content-desc', ''),
                         rid=child.get('resource-id', ''), bounds=bounds,
-                        selected=child.get('selected') == 'true', parent=parent)
+                        selected=child.get('selected') == 'true', parent=parent, cls=child.get('class', ''))
             nodes.append(node)
             walk(child, node)
     walk(root, None)
