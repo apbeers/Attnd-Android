@@ -221,6 +221,12 @@ class Participant:
             self.phone.scroll(s)
             swipes += 1
             s = self.screen()
+            if s.find('Back', exact=True, desc_only=True) is not None:
+                # The swipe landed as a tap on a row and opened its detail (journey #61: Schedule stopped on "Food
+                # truck tasting hour", and the swipes after it moved nothing on the detail, read as the list's end).
+                s = self.to_root(s)
+                still = 0
+                continue
             if s.texts() == seen:  # the list's end: a swipe moved nothing (twice: a dropped swipe isn't the end)
                 still += 1
                 if still >= 2:
