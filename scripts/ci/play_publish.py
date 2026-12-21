@@ -250,8 +250,14 @@ def publish_bundle(token, package, args, fields=None):
             release['userFraction'] = args.rollout
     if notes:
         release['releaseNotes'] = [{'language': LANGUAGE, 'text': notes}]
+    releases = [release]
+    if args.draft:
+        # A draft sits beside what the track already serves: a PUT of the draft alone halts a staged rollout in
+        # progress (Dec 21, 2026: 96000 at 10% went to "halted" when 103000's draft was made). Older drafts go.
+        current = call(token, 'GET', f'{API}/{package}/edits/{edit}/tracks/{args.track}').get('releases', [])
+        releases += draft_keeps(current)
     call(token, 'PUT', f'{API}/{package}/edits/{edit}/tracks/{args.track}',
-         body={'track': args.track, 'releases': [release]})
+         body={'track': args.track, 'releases': releases})
     others = []
     if args.all_tracks and not args.draft:
         # Every other track (internal, closed, open, custom closed tracks) gets the same version code in the same
@@ -286,6 +292,18 @@ def publish_bundle(token, package, args, fields=None):
               + (' (not sent for review)' if hold else ''))
         if others:
             print(f'Also released {version_code} to: {", ".join(others)}')
+
+
+def draft_keeps(current):
+    """The track's releases a new draft is put beside: all but older drafts (a rollout in progress, a halted one and
+    the completed one stay as they are)."""
+    return [r for r in current if r.get('status') != 'draft']
+
+
+def completed_keeps(found, releases):
+    """The track after --complete: the completed release and any draft (the next build waiting to be promoted;
+    Dec 21, 2026 a complete dropped 103000's draft and a new main run had to make another)."""
+    return [found] + [r for r in releases if r is not found and r.get('status') == 'draft']
 
 
 def describe(release):
@@ -331,7 +349,7 @@ def track_action(token, package, args):
             else:
                 found['status'] = 'completed'
                 found.pop('userFraction', None)
-                releases = [found]
+                releases = completed_keeps(found, releases)
         call(token, 'PUT', f'{API}/{package}/edits/{edit}/tracks/{args.track}',
              body={'track': args.track, 'releases': releases})
         call(token, 'POST', f'{API}/{package}/edits/{edit}:commit')
